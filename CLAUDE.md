@@ -243,6 +243,14 @@ full parameter reference and the per-stage command list.
   **not** `paths.py`: `paths.py` is a dep of the training stages, so touching it
   invalidates the ~90 min `train_model` cache. Synthetic errors are charged to the
   signal recording and the noise file, never the `aug_*.wav`.
+- **`src/label_issues.py` runs cleanlab confident learning on the OOF table**
+  (manual: `docs/label-issues.md`). It needs no retraining because OOF scores are
+  already out-of-sample. It writes `label_issues.html` and CSVs into `data/lineage_report/`.
+  Augmented mixes are `front_doorbell` by construction, so a flag there means the mix is
+  hard or the *source* doorbell span is weak. It is rolled up to the source recording
+  and span via `lineage.py`. On the 2026-11-28 data: 99 flags, 87 on mixes, most from
+  `doorbell_detection_20261112_155249` / `_20261119_152635`, and all 10 chunks of the
+  lone `garden_doorbell` recording.
 - **Spotlight is what dragged `librosa` to 0.11 and `pyarrow` to 24** (plus
   `dill` down to <0.3.9, which HuggingFace `datasets` requires). Bumping a
   feature-extraction dependency under a cached dataset is a silent-corruption risk,
@@ -355,6 +363,7 @@ matching, GPIO button trigger, Prometheus metrics/health endpoint.
 | `src/provenance.py` | Where a chunk came from: the manifest join every per-chunk diagnostic uses |
 | `src/inspect_dataset.py` | Spotlight inspector: prepare (project env) + show (isolated env) |
 | `src/lineage.py`, `src/lineage_paths.py` | Chunk → recording lineage; per-recording FP/FN profile report (`data/lineage_report/`) |
+| `src/label_issues.py` | cleanlab label-issue candidates from the OOF table (manual: `docs/label-issues.md`) |
 | `src/inspect_dataset.sh` | Runs both halves in order — the entry point |
 | `src/noise_pool.py`, `src/fetch_noise_*.py` | ESC-50 / DEMAND noise pools for augmentation |
 | `src/prepare_esp32_model.py` | Writes the model + librosa-exact frontend tables into the firmware |

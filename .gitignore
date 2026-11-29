@@ -9,3 +9,6 @@ data/downloads/
 
 # local credentials (Label Studio + S3), never committed
 .env.local
+
+# Raw deep-research notes; the synthesized reports live in docs/research/
+research_notes/

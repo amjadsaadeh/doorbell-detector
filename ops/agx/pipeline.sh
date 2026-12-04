@@ -11,9 +11,9 @@ flock -n 9 || { echo "a pipeline run is already in progress" >&2; exit 1; }
 
 set -a; source .env; set +a
 export PATH="$PWD/.venv/bin:$PATH"
-# GPU training on torch; quantization needs TensorFlow. Both are explicit because
-# ~/.keras/keras.json on the AGX defaults to torch. See train_model.select_backend.
-export TRAIN_KERAS_BACKEND=torch KERAS_BACKEND=tensorflow
+# Quantization needs TensorFlow, and ~/.keras/keras.json on the AGX defaults to
+# torch. Training picks torch itself, see train_model.select_backend.
+export KERAS_BACKEND=tensorflow
 
 step() {
   local name=$1 rc; shift

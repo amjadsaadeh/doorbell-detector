@@ -32,16 +32,12 @@ def check_compatible(head: str, feature_type: str) -> None:
 
 
 def select_backend() -> None:
-    """Apply TRAIN_KERAS_BACKEND (e.g. "torch") to this process only.
+    """Train on torch unless TRAIN_KERAS_BACKEND says otherwise.
 
-    TensorFlow has no GPU wheels for ARM, so the Jetson trains on torch. The
-    quantize/evaluate stages need TensorFlow for TFLite, which is why this is
-    not a KERAS_BACKEND exported to the whole pipeline. Must run before keras
-    is first imported.
+    Set for this process only: the quantize/evaluate stages need TensorFlow for
+    TFLite. Must run before keras is first imported.
     """
-    backend = os.environ.get("TRAIN_KERAS_BACKEND")
-    if backend:
-        os.environ["KERAS_BACKEND"] = backend
+    os.environ["KERAS_BACKEND"] = os.environ.get("TRAIN_KERAS_BACKEND", "torch")
 
 
 def main():

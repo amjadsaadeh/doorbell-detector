@@ -173,6 +173,7 @@ dependencies = [
     "tensorflow-hub>=0.16.1",
     "threadpoolctl==3.5.0",
     "tomlkit==0.13.2",
+    "torch>=2.15",
     "tornado==6.4.1",
     "tqdm==4.66.6",
     "traitlets==5.14.3",
@@ -190,15 +191,20 @@ dependencies = [
     "zc-lockfile==3.0.post1",
 ]
 
-# GPU training on the Jetson AGX Orin (ops/agx/). Not installed by default:
-# `uv sync --group agx`.
-[dependency-groups]
-agx = ["torch>=2.15; sys_platform == 'linux' and platform_machine == 'aarch64'"]
-
+# The CNN trains on torch (src/train_model.py): CUDA build on the Jetson AGX,
+# CPU build everywhere else.
 [tool.uv.sources]
-torch = { index = "pytorch-cu132", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" }
+torch = [
+    { index = "pytorch-cu132", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" },
+    { index = "pytorch-cpu", marker = "sys_platform != 'linux' or platform_machine != 'aarch64'" },
+]
 
 [[tool.uv.index]]
 name = "pytorch-cu132"
 url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
 explicit = true

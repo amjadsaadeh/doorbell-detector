@@ -155,7 +155,7 @@ dependencies = [
     "scipy==1.14.1",
     "scmrepo==3.3.8",
     "semver==3.0.2",
-    "setuptools==75.3.0",
+    "setuptools>=77.0.3,<81",
     "shellingham==1.5.4",
     "shortuuid==1.0.13",
     "shtab==1.7.1",
@@ -173,11 +173,12 @@ dependencies = [
     "tensorflow-hub>=0.16.1",
     "threadpoolctl==3.5.0",
     "tomlkit==0.13.2",
+    "torch>=2.15",
     "tornado==6.4.1",
     "tqdm==4.66.6",
     "traitlets==5.14.3",
     "typer==0.12.5",
-    "typing-extensions==4.12.2",
+    "typing-extensions>=4.13.0",
     "tzdata==2024.2",
     "ujson==5.10.0",
     "urllib3==2.2.3",
@@ -189,3 +190,21 @@ dependencies = [
     "yarl==1.17.1",
     "zc-lockfile==3.0.post1",
 ]
+
+# The CNN trains on torch (src/train_model.py): CUDA build on the Jetson AGX,
+# CPU build everywhere else.
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cu132", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" },
+    { index = "pytorch-cpu", marker = "sys_platform != 'linux' or platform_machine != 'aarch64'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

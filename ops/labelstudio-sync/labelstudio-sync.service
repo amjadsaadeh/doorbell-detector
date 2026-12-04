@@ -1,0 +1,32 @@
+[Unit]
+Description=Sync Label Studio cloud storages (doorbell-detector bucket)
+Documentation=https://github.com/amjadsaadeh/doorbell-detector/tree/main/ops/labelstudio-sync
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Holds only the Label Studio settings, not the repo .env (no S3/MLflow
+# secrets needed here). Template: labelstudio-sync.env.example
+EnvironmentFile=/etc/labelstudio-sync.env
+ExecStart=/usr/local/bin/labelstudio-sync.sh
+# A sync waits up to LS_SYNC_TIMEOUT per storage; leave headroom for several.
+TimeoutStartSec=1h
+
+# Talks HTTP(S) to Label Studio and nothing else: no state, no files.
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+SyslogIdentifier=labelstudio-sync

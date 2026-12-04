@@ -31,7 +31,7 @@ import subprocess
 
 import mlflow
 
-from paths import DATA_FILE, MODEL_DIR
+from paths import DATA_FILE, MODEL_DIR, QUANTIZED_METRICS
 
 MLFLOW_EXPERIMENT_NAME = "doorbell-detector"
 
@@ -52,7 +52,14 @@ RUN_HANDOFF = MODEL_DIR / "mlflow_run.json"
 # stages, so it is always modified while a stage executes. Counting it as a
 # dirty working tree would mark every single run +dirty and make the marker
 # meaningless.
-_ALWAYS_EXCLUDED = [":(exclude)dvc.lock"]
+#
+# The quantized metrics are git-tracked (cache: false), and evaluate_quantized
+# writes them before it names its run. Counting them kept @champion from ever
+# moving on a run whose metrics changed.
+_ALWAYS_EXCLUDED = [
+    ":(exclude)dvc.lock",
+    f":(exclude){QUANTIZED_METRICS.as_posix()}",
+]
 
 # params.yaml is the same story for `dvc exp run -S`: DVC applies the
 # overrides by rewriting it in the experiment worktree and records that

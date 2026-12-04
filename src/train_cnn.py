@@ -43,7 +43,7 @@ def normalization_stats(X_train: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def build_and_compile(input_shape, model_params: dict):
-    from tensorflow import keras
+    import keras
 
     model = build_model(input_shape, model_params["dropout"])
     model.compile(
@@ -55,8 +55,8 @@ def build_and_compile(input_shape, model_params: dict):
 
 
 def build_model(input_shape: tuple[int, int, int], dropout: float):
-    from tensorflow import keras
-    from tensorflow.keras import layers
+    import keras
+    from keras import layers
 
     inputs = keras.Input(shape=input_shape)
     x = layers.Conv2D(32, 3, padding="same", use_bias=False)(inputs)
@@ -77,7 +77,9 @@ def build_model(input_shape: tuple[int, int, int], dropout: float):
 
 
 def main():
-    from tensorflow import keras
+    # Plain keras, not tensorflow.keras: the backend is chosen per process, see
+    # train_model.select_backend.
+    import keras
 
     with open("params.yaml", "r") as file:
         params = yaml.safe_load(file)
@@ -98,6 +100,7 @@ def main():
     ) as run:
         # Handed to evaluate_quantized so its run nests under this one.
         write_run_handoff(run.info.run_id)
+        mlflow.log_param("keras_backend", keras.backend.backend())
         mlflow.log_param("n_chunks", X.shape[0])
         mlflow.log_param("input_shape", str(X.shape[1:]))
         mlflow.log_param("test_size", training["test_size"])

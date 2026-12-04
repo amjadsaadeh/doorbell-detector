@@ -6,6 +6,7 @@ dvc.yaml. This picks the head and validates it against the feature
 representation before either trainer starts loading TensorFlow.
 """
 
+import os
 import shutil
 
 import yaml
@@ -30,7 +31,18 @@ def check_compatible(head: str, feature_type: str) -> None:
         )
 
 
+def select_backend() -> None:
+    """Train on torch unless TRAIN_KERAS_BACKEND says otherwise.
+
+    Set for this process only: the quantize/evaluate stages need TensorFlow for
+    TFLite. Must run before keras is first imported.
+    """
+    os.environ["KERAS_BACKEND"] = os.environ.get("TRAIN_KERAS_BACKEND", "torch")
+
+
 def main():
+    select_backend()
+
     with open("params.yaml", "r") as file:
         params = yaml.safe_load(file)
 

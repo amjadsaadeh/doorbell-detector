@@ -1,0 +1,10 @@
+# Orca runs this in every new worktree. The .env files are git-ignored, so link them
+# to the main checkout: one copy of the credentials, and edits apply everywhere.
+# (worktree.sharedDirectories can't do this: it only accepts directories.)
+scripts:
+  setup: |
+    for f in .env firmware/esp32-sense/.env.esp32; do
+      if [ -f "$ORCA_ROOT_PATH/$f" ] && [ ! -e "$ORCA_WORKTREE_PATH/$f" ]; then
+        ln -sf "$ORCA_ROOT_PATH/$f" "$ORCA_WORKTREE_PATH/$f"
+      fi
+    done

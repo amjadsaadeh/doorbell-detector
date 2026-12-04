@@ -12,6 +12,22 @@
 
 ## Backlog (priority order)
 
+### Next training run: larger CNN batches on the AGX
+**Effort: ~15 min plus the run | Impact: shorter training**
+
+On 2026-12-04, training at `batch_size: 32` kept one CPU core ~94% busy while the
+AGX's GPU averaged ~34%. Larger batches should give the GPU more work per step.
+
+```bash
+uv run dvc exp run --temp -S model.cnn.batch_size=128
+```
+
+Batch size can change the results, so compare `val_f1_score` (and `_std`) as well as
+the run time against a `batch_size: 32` run. If F1 drops, try a higher
+`model.cnn.learning_rate` before giving up on the larger batch.
+
+---
+
 ### 1. Feature Enrichment – `src/extract_mfcc_features.py`
 **Effort: ~2h | Impact: high**
 

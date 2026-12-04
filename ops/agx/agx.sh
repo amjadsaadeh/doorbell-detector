@@ -35,7 +35,8 @@ EOF
     ssh "$HOST" "chmod 600 $DIR/.env"
     ;;
   start)
-    ssh "$HOST" "cd $DIR && nohup setsid ops/agx/pipeline.sh > $LOG 2>&1 < /dev/null &"
+    # ';' not '&&': backgrounding a whole && list keeps ssh's stdout open
+    ssh "$HOST" "cd $DIR || exit 1; nohup setsid ops/agx/pipeline.sh > $LOG 2>&1 < /dev/null &"
     sleep 3
     ssh "$HOST" "tail -n 3 $LOG"
     ;;
@@ -44,7 +45,8 @@ EOF
     ;;
   fetch)
     git fetch "$HOST:$DIR" "$BRANCH"
-    git merge --ff-only FETCH_HEAD
+    # Not --ff-only: commits made here during the run are normal
+    git merge --no-edit FETCH_HEAD
     git fetch "$HOST:$DIR" 'refs/exps/*:refs/exps/*'
     set -a; source .env; set +a
     uv run dvc pull

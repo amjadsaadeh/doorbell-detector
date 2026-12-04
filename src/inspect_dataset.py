@@ -197,7 +197,7 @@ def compute_embeddings(row_index) -> list:
     stats = np.load(NORMALIZATION_PATH)
     X = (X - stats["mean"]) / stats["std"]
 
-    model = keras.models.load_model(MODEL_PATH)
+    model = keras.models.load_model(MODEL_PATH, compile=False)
     pooled = next(
         layer
         for layer in reversed(model.layers)

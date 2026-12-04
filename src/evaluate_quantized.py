@@ -179,7 +179,7 @@ def main():
     # held-out requirement, and more chunks means more sensitivity.
     X, y, _, feature_type, _ = load_dataset(params)
 
-    trained = keras.models.load_model(MODEL_PATH)
+    trained = keras.models.load_model(MODEL_PATH, compile=False)
     stats = np.load(NORMALIZATION_PATH)
     export_model = build_export_model(trained, stats["mean"], stats["std"])
     tflite_model = TFLITE_PATH.read_bytes()

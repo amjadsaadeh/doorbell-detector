@@ -121,8 +121,9 @@ full parameter reference and the per-stage command list.
   records for `balanced_data.h5`, so a run traces to an exact `dvc pull`-able dataset —
   and because both stages now tag it, a model and its int8 counterpart can be joined.
   A `+dirty` suffix on the run name marks a run whose tracked source did not match its
-  commit. `dvc.lock` is always excluded from that check, since the `dvc repro` running
-  the stage rewrites it and would otherwise mark every run dirty. Under `dvc exp run`,
+  commit. `dvc.lock` and `models/quantized_metrics.json` are always excluded from that
+  check, since the `dvc repro` running the stage rewrites them and would otherwise mark
+  every run dirty. Under `dvc exp run`,
   `params.yaml` is excluded too: `-S` applies overrides by rewriting it, and DVC records
   that rewrite in the experiment. Without that second exclusion every swept variant of
   the first clean sweep came out `+dirty` with nothing actually uncommitted.

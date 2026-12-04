@@ -219,8 +219,8 @@ stages:
       size: 12022
     - path: src/train_model.py
       hash: md5
-      md5: c5a248797c64179aa0c5f773ff5cde8a
-      size: 2166
+      md5: e5e787d1b4b5e969c0da416a3b0f8b57
+      size: 2005
     - path: src/train_xgboost.py
       hash: md5
       md5: f25114b6c4e0bece4e72cb6ea8f56805
@@ -582,7 +582,7 @@ stages:
       nfiles: 2
     - path: models/export
       hash: md5
-      md5: d03e885db0c9fa86942990e8e95a952c.dir
+      md5: 6b2391f5749967e9a957c6366edd7fc5.dir
       size: 198331
       nfiles: 3
   evaluate_quantized:
@@ -599,7 +599,7 @@ stages:
       nfiles: 2
     - path: models/export
       hash: md5
-      md5: d03e885db0c9fa86942990e8e95a952c.dir
+      md5: 6b2391f5749967e9a957c6366edd7fc5.dir
       size: 198331
       nfiles: 3
     - path: models/trained

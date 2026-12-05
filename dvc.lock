@@ -189,6 +189,10 @@ stages:
       hash: md5
       md5: 7e59e37bb901eadffd3108e94ea13214
       size: 76
+    - path: src/cnn_model.py
+      hash: md5
+      md5: 0a9954ab2859271ec0a8005cf7e985e3
+      size: 1148
     - path: src/dataset.py
       hash: md5
       md5: e871662e2c832be3138a06df5980f506
@@ -215,12 +219,12 @@ stages:
       size: 9474
     - path: src/train_cnn.py
       hash: md5
-      md5: e91e55b08f80d61f7aa311cf25e1d568
-      size: 12022
+      md5: 35723083bc85defd6605f235fe0a64fb
+      size: 12675
     - path: src/train_model.py
       hash: md5
-      md5: e5e787d1b4b5e969c0da416a3b0f8b57
-      size: 2005
+      md5: 4c81a30b63785a12f35c0b7a118e82d4
+      size: 2629
     - path: src/train_xgboost.py
       hash: md5
       md5: f25114b6c4e0bece4e72cb6ea8f56805
@@ -249,13 +253,13 @@ stages:
     outs:
     - path: data/predictions
       hash: md5
-      md5: d85088908e7af79f2ad4c3d8c9983153.dir
-      size: 3336443
+      md5: 71a16b202b55e6be3732977edc6725a4.dir
+      size: 3333252
       nfiles: 1
     - path: models/trained
       hash: md5
-      md5: 6f4e509c9d0773083dab7dd4442625e9.dir
-      size: 215538
+      md5: 123fd628eca6db33497a10c00cb1553e.dir
+      size: 215506
       nfiles: 3
   draw_data:
     cmd: python src/draw_data.py
@@ -543,8 +547,8 @@ stages:
       size: 2323376
     - path: models/trained
       hash: md5
-      md5: 6f4e509c9d0773083dab7dd4442625e9.dir
-      size: 215538
+      md5: 123fd628eca6db33497a10c00cb1553e.dir
+      size: 215506
       nfiles: 3
     - path: src/dataset.py
       hash: md5
@@ -564,8 +568,8 @@ stages:
       size: 4654
     - path: src/train_cnn.py
       hash: md5
-      md5: e91e55b08f80d61f7aa311cf25e1d568
-      size: 12022
+      md5: 35723083bc85defd6605f235fe0a64fb
+      size: 12675
     params:
       params.yaml:
         quantization.calibration_samples: 500
@@ -582,8 +586,8 @@ stages:
       nfiles: 2
     - path: models/export
       hash: md5
-      md5: 6b2391f5749967e9a957c6366edd7fc5.dir
-      size: 198331
+      md5: 9b087afcdcde363c6097851d837a3064.dir
+      size: 197803
       nfiles: 3
   evaluate_quantized:
     cmd: python src/evaluate_quantized.py
@@ -599,13 +603,13 @@ stages:
       nfiles: 2
     - path: models/export
       hash: md5
-      md5: 6b2391f5749967e9a957c6366edd7fc5.dir
-      size: 198331
+      md5: 9b087afcdcde363c6097851d837a3064.dir
+      size: 197803
       nfiles: 3
     - path: models/trained
       hash: md5
-      md5: 6f4e509c9d0773083dab7dd4442625e9.dir
-      size: 215538
+      md5: 123fd628eca6db33497a10c00cb1553e.dir
+      size: 215506
       nfiles: 3
     - path: src/dataset.py
       hash: md5
@@ -637,8 +641,8 @@ stages:
       size: 9474
     - path: src/train_cnn.py
       hash: md5
-      md5: e91e55b08f80d61f7aa311cf25e1d568
-      size: 12022
+      md5: 35723083bc85defd6605f235fe0a64fb
+      size: 12675
     - path: src/train_xgboost.py
       hash: md5
       md5: f25114b6c4e0bece4e72cb6ea8f56805
@@ -657,5 +661,5 @@ stages:
     outs:
     - path: models/quantized_metrics.json
       hash: md5
-      md5: bf40e5a7f15bd8d9a41b9afae4b54c9d
-      size: 730
+      md5: 75fc556fab668b411b8cf631a7a02dd3
+      size: 732

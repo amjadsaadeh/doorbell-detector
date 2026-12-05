@@ -32,12 +32,23 @@ def check_compatible(head: str, feature_type: str) -> None:
 
 
 def select_backend() -> None:
-    """Train on torch unless TRAIN_KERAS_BACKEND says otherwise.
+    """Train on JAX unless TRAIN_KERAS_BACKEND says otherwise (e.g. torch).
+
+    JAX compiles the whole train step with XLA. On the AGX that is ~5x faster
+    per epoch than Keras-on-torch, whose per-op Python dispatch held one CPU
+    core at 100% and the GPU at ~20% (docs/agx-training-speed.md). TensorFlow
+    has no ARM GPU wheels, so it is not an option there.
 
     Set for this process only: the quantize/evaluate stages need TensorFlow for
-    TFLite. Must run before keras is first imported.
+    TFLite, and the saved .keras model is backend-neutral. Must run before
+    keras is first imported.
     """
-    os.environ["KERAS_BACKEND"] = os.environ.get("TRAIN_KERAS_BACKEND", "torch")
+    backend = os.environ.get("TRAIN_KERAS_BACKEND", "jax")
+    os.environ["KERAS_BACKEND"] = backend
+    if backend == "jax":
+        # XLA would otherwise reserve 75% of GPU memory up front, which on the
+        # Jetson is 75% of the system RAM the dataset arrays also live in.
+        os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
 
 
 def main():

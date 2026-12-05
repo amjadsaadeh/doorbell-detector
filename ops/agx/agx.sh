@@ -28,7 +28,8 @@ git config user.name "$(git config user.name)"
 git config user.email "$(git config user.email)"
 git checkout -q "$BRANCH" 2>/dev/null || git checkout -q -b "$BRANCH" "refs/incoming/$BRANCH"
 git merge -q --ff-only "refs/incoming/$BRANCH"
-~/.local/bin/uv sync --python 3.12git log --oneline -1
+~/.local/bin/uv sync --python 3.12
+git log --oneline -1
 EOF
     scp -pq .env "$HOST:$DIR/.env"
     ssh "$HOST" "chmod 600 $DIR/.env"
@@ -40,7 +41,7 @@ EOF
     ssh "$HOST" "tail -n 3 $LOG"
     ;;
   status)
-    ssh "$HOST" "grep -aE '^===|^Running stage|^fold |^val_f1|Traceback' $LOG | tail -n 30; echo ---; tail -c 600 $LOG | tr '\\r' '\\n' | tail -n 3"
+    ssh "$HOST" "grep -aE '^===|^fold |^val_f1|Traceback' $LOG | tail -n 30; echo ---; tail -c 600 $LOG | tr '\\r' '\\n' | tail -n 3; echo ---; tail -n 1 $DIR/../doorbell-tegrastats.log 2>/dev/null | grep -oE 'RAM [^ ]+|CPU \\[[^]]*\\]|GR3D_FREQ [^ ]+'"
     ;;
   fetch)
     git fetch "$HOST:$DIR" "$BRANCH"

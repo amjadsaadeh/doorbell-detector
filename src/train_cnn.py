@@ -56,6 +56,155 @@ def build_and_compile(input_shape, model_params: dict):
     return model
 
 
+# ---- One CV fold, runnable in this process or a worker process ----
+#
+# The folds are independent, and on the AGX a single fold uses only part of
+# the GPU, so TRAIN_FOLD_WORKERS > 1 trains several at once
+# (docs/agx-training-speed.md, phase 1). A fold therefore must not touch
+# MLflow: it returns plain data and the parent logs everything, in fold
+# order, exactly as a serial run would.
+
+_FOLD_DATA: dict = {}
+
+
+def fold_workers() -> int:
+    """How many folds train concurrently. An execution setting, not a model
+    setting, so it is an env var rather than a param: changing it must not
+    invalidate the train_model cache."""
+    return max(1, int(os.environ.get("TRAIN_FOLD_WORKERS", "1")))
+
+
+def init_fold_data(source: tuple) -> None:
+    """Give this process the dataset a fold slices from.
+
+    ("params", params) loads it from balanced_data.h5, which is what worker
+    processes do: re-reading a page-cached file is cheaper than pickling a
+    multi-GB array (stft) to every worker. ("arrays", X, y) hands it over
+    directly (the in-process path, and tests).
+    """
+    if source[0] == "params":
+        X, y, _, _, _ = load_dataset(source[1])
+    else:
+        _, X, y = source
+    _FOLD_DATA.update(X=X, y=y)
+
+
+def train_fold(fold, train_idx, test_idx, model_params, random_state, keep_epoch_logs):
+    import keras
+
+    X, y = _FOLD_DATA["X"], _FOLD_DATA["y"]
+    # Offset per fold so each fold is independently reproducible
+    # rather than every fold sharing one initialization.
+    keras.utils.set_random_seed(random_state + fold)
+
+    X_train, X_test = X[train_idx], X[test_idx]
+    y_train, y_test = y[train_idx], y[test_idx]
+
+    # CNNs (unlike trees) need scaled inputs; stats come from this
+    # fold's training portion only, never the whole dataset
+    mean, std = normalization_stats(X_train)
+    X_train = (X_train - mean) / std
+    X_test = (X_test - mean) / std
+
+    model = build_and_compile(X_train.shape[1:], model_params)
+
+    early_stopping = keras.callbacks.EarlyStopping(
+        monitor="val_loss",
+        patience=model_params["early_stopping_patience"],
+        restore_best_weights=True,
+    )
+    epoch_logs = []
+
+    class Progress(keras.callbacks.Callback):
+        """One prefixed line per epoch: readable when folds interleave in one
+        log, and the per-epoch curve the parent logs to MLflow for fold 0."""
+
+        def on_epoch_begin(self, epoch, logs=None):
+            self.started = time.perf_counter()
+
+        def on_epoch_end(self, epoch, logs=None):
+            seconds = time.perf_counter() - self.started
+            logs = {k: float(v) for k, v in (logs or {}).items()}
+            if keep_epoch_logs:
+                epoch_logs.append({**logs, "epoch_seconds": seconds})
+            print(
+                f"fold {fold} epoch {epoch + 1}: {seconds:.1f}s "
+                + " ".join(f"{k}={v:.4f}" for k, v in logs.items()),
+                flush=True,
+            )
+
+    fit_started = time.perf_counter()
+    history = model.fit(
+        X_train,
+        y_train,
+        validation_data=(X_test, y_test),
+        epochs=model_params["epochs"],
+        batch_size=model_params["batch_size"],
+        callbacks=[early_stopping, Progress()],
+        verbose=0,
+    )
+    fit_seconds = time.perf_counter() - fit_started
+
+    # Keep the raw sigmoid, not just the thresholded label: how close
+    # a chunk sat to the boundary is what the inspector filters on.
+    val_scores = model.predict(X_test, verbose=0)[:, 0]
+    y_pred = (val_scores > DECISION_THRESHOLD).astype(int)
+    y_train_pred = (
+        model.predict(X_train, verbose=0)[:, 0] > DECISION_THRESHOLD
+    ).astype(int)
+
+    return {
+        "fold": fold,
+        "test_idx": test_idx,
+        "y_test": y_test,
+        "y_pred": y_pred,
+        "val_scores": val_scores,
+        "fold_val": compute_metrics(y_test, y_pred, "val"),
+        "fold_train": compute_metrics(y_train, y_train_pred, "train"),
+        # Where val_loss actually bottomed out. The final refit has no
+        # validation split to early-stop against, so it borrows the
+        # epoch count these folds converged at.
+        "best_epoch": getattr(early_stopping, "best_epoch", len(history.epoch) - 1) + 1,
+        "fit_seconds": fit_seconds,
+        "epochs": len(history.epoch),
+        "epoch_logs": epoch_logs,
+    }
+
+
+def run_folds(tasks: list[tuple], X, y, workers: int, params: dict | None = None):
+    """Yield train_fold results in fold order, training up to `workers` at once.
+
+    In-process folds use X/y as given. Worker processes reload the dataset
+    from `params` when it is given (the pipeline), else receive X/y pickled
+    (tests, small data).
+
+    spawn, not fork: the parent may already have initialised the accelerator
+    runtime, and a forked CUDA context is unusable. Workers inherit
+    KERAS_BACKEND and XLA_PYTHON_CLIENT_PREALLOCATE=false through the
+    environment (train_model.select_backend); the latter matters doubly here,
+    since every worker would otherwise reserve 75% of the GPU memory.
+    """
+    if workers <= 1 or len(tasks) <= 1:
+        init_fold_data(("arrays", X, y))
+        for task in tasks:
+            yield train_fold(*task)
+        return
+
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    worker_source = ("params", params) if params is not None else ("arrays", X, y)
+    with ProcessPoolExecutor(
+        max_workers=min(workers, len(tasks)),
+        mp_context=multiprocessing.get_context("spawn"),
+        initializer=init_fold_data,
+        initargs=(worker_source,),
+    ) as pool:
+        futures = [pool.submit(train_fold, *task) for task in tasks]
+        for future in futures:
+            yield future.result()
+
+
 def main():
     # Plain keras, not tensorflow.keras: the backend is chosen per process, see
     # train_model.select_backend.
@@ -87,24 +236,6 @@ def main():
         mlflow.log_params(model_params)
         log_data_quality()
 
-        # Per-epoch train/val curves, the CNN counterpart of the per-round
-        # eval_set metrics mlflow autologs for XGBoost. Only fold 0 gets one:
-        # five overlapping series on the same step axis is unreadable.
-        class EpochLogger(keras.callbacks.Callback):
-            def on_epoch_begin(self, epoch, logs=None):
-                self.started = time.perf_counter()
-
-            def on_epoch_end(self, epoch, logs=None):
-                # epoch_seconds is how a training-speed change shows up in
-                # the comparison table; epoch 0 includes graph tracing/compile.
-                mlflow.log_metrics(
-                    {
-                        **{k: float(v) for k, v in (logs or {}).items()},
-                        "epoch_seconds": time.perf_counter() - self.started,
-                    },
-                    step=epoch,
-                )
-
         val_per_fold, train_per_fold, test_fractions, best_epochs = [], [], [], []
         fit_seconds, epochs_run = [], []
         cv_started = time.perf_counter()
@@ -114,85 +245,59 @@ def main():
         # produces, and the input to src/inspect_dataset.py.
         oof = OutOfFoldPredictions(len(y))
 
-        for fold, train_idx, test_idx, n_splits in iter_folds(
-            X, y, groups, training["test_size"], training["n_eval_folds"]
-        ):
-            # Offset per fold so each fold is independently reproducible
-            # rather than every fold sharing one initialization.
-            keras.utils.set_random_seed(training["random_state"] + fold)
+        folds = list(
+            iter_folds(X, y, groups, training["test_size"], training["n_eval_folds"])
+        )
+        n_splits = folds[0][3]
+        tasks = [
+            # Only fold 0 keeps its per-epoch curve: five overlapping series
+            # on the same step axis is unreadable.
+            (fold, train_idx, test_idx, model_params, training["random_state"], fold == 0)
+            for fold, train_idx, test_idx, _ in folds
+        ]
+        workers = fold_workers()
+        mlflow.log_param("fold_workers", workers)
+        for result in run_folds(tasks, X, y, workers, params=params):
+            fold, test_idx = result["fold"], result["test_idx"]
+            fold_val, fold_train = result["fold_val"], result["fold_train"]
+            fit_seconds.append(result["fit_seconds"])
+            epochs_run.append(result["epochs"])
 
-            X_train, X_test = X[train_idx], X[test_idx]
-            y_train, y_test = y[train_idx], y[test_idx]
+            # Per-epoch train/val curves, the CNN counterpart of the
+            # per-round eval_set metrics mlflow autologs for XGBoost.
+            # epoch_seconds is how a training-speed change shows up in the
+            # comparison table; epoch 0 includes graph tracing/compile.
+            for epoch, logs in enumerate(result["epoch_logs"]):
+                mlflow.log_metrics(logs, step=epoch)
 
-            # CNNs (unlike trees) need scaled inputs; stats come from this
-            # fold's training portion only, never the whole dataset
-            mean, std = normalization_stats(X_train)
-            X_train = (X_train - mean) / std
-            X_test = (X_test - mean) / std
+            oof.add(fold, test_idx, result["y_test"], result["val_scores"])
 
-            model = build_and_compile(X_train.shape[1:], model_params)
-
-            early_stopping = keras.callbacks.EarlyStopping(
-                monitor="val_loss",
-                patience=model_params["early_stopping_patience"],
-                restore_best_weights=True,
-            )
-            callbacks = [early_stopping]
-            if fold == 0:
-                callbacks.append(EpochLogger())
-
-            fit_started = time.perf_counter()
-            history = model.fit(
-                X_train,
-                y_train,
-                validation_data=(X_test, y_test),
-                epochs=model_params["epochs"],
-                batch_size=model_params["batch_size"],
-                callbacks=callbacks,
-                verbose=2,
-            )
-            fit_seconds.append(time.perf_counter() - fit_started)
-            epochs_run.append(len(history.epoch))
-
-            # Keep the raw sigmoid, not just the thresholded label: how close
-            # a chunk sat to the boundary is what the inspector filters on.
-            val_scores = model.predict(X_test, verbose=0)[:, 0]
-            y_pred = (val_scores > DECISION_THRESHOLD).astype(int)
-            y_train_pred = (
-                model.predict(X_train, verbose=0)[:, 0] > DECISION_THRESHOLD
-            ).astype(int)
-            oof.add(fold, test_idx, y_test, val_scores)
-
-            fold_val = compute_metrics(y_test, y_pred, "val")
-            fold_train = compute_metrics(y_train, y_train_pred, "train")
             # step=fold rather than a fold{i}_ prefix -- see the same call in
             # train_xgboost.py. Prefixing turned per-fold detail into 40
             # permanent columns of the cross-run comparison table.
             mlflow.log_metrics(
                 {
                     **{f"byfold_{k}": v for k, v in {**fold_val, **fold_train}.items()},
-                    "byfold_fit_seconds": fit_seconds[-1],
-                    "byfold_epochs": epochs_run[-1],
+                    "byfold_fit_seconds": result["fit_seconds"],
+                    "byfold_epochs": result["epochs"],
                 },
                 step=fold,
             )
             val_per_fold.append(fold_val)
             train_per_fold.append(fold_train)
             test_fractions.append(len(test_idx) / len(y))
-            # Where val_loss actually bottomed out. The final refit has no
-            # validation split to early-stop against, so it borrows the
-            # epoch count these folds converged at.
-            best_epochs.append(getattr(early_stopping, "best_epoch", len(history.epoch) - 1) + 1)
+            best_epochs.append(result["best_epoch"])
 
             print(
                 f"fold {fold}: val_f1={fold_val['val_f1_score']:.4f} "
-                f"({len(test_idx)} chunks)"
+                f"({len(test_idx)} chunks)",
+                flush=True,
             )
 
             # Fold 0's held-out predictions are kept only for the confusion
             # matrix; the shipped model is the full-data refit below.
             if fold == 0:
-                fold0_eval = (y_test, y_pred)
+                fold0_eval = (result["y_test"], result["y_pred"])
 
         n_evaluated = len(val_per_fold)
         mlflow.log_param("n_eval_folds", n_evaluated)
@@ -206,7 +311,9 @@ def main():
 
         # Wall-clock cost of the CV block, the part of train_model a speed
         # change (batch size, backend, parallel folds) is meant to move.
-        # seconds_per_epoch normalises away early stopping's varying length.
+        # seconds_per_epoch normalises away early stopping's varying length;
+        # it is per fold, so with parallel folds it rises (they share the
+        # GPU) while cv_seconds falls -- cv_seconds is the one that counts.
         mlflow.log_metrics(
             {
                 "cv_seconds": time.perf_counter() - cv_started,

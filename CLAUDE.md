@@ -335,6 +335,9 @@ ops/agx/agx.sh fetch    # merge the AGX's dvc.lock commit, get experiments, dvc 
   `TRAIN_FOLD_WORKERS=N` trains the CV folds in N processes (env, not a param, so
   it never invalidates the cache); `pipeline.sh` uses 5 for log-mel/mfcc and 1 for
   stft. Fold scores move ±0.01 between *serial* runs too (XLA GPU nondeterminism).
+  `-S +model.cnn.precision=mixed_bfloat16` trains in bf16 (stft: 2x per epoch, F1
+  unchanged; `pipeline.sh` uses it for stft). It is deliberately not in params.yaml:
+  a default under `model` would invalidate every cached `train_model`.
   `pipeline.sh` writes per-stage `=== … STAGE` timestamps and a tegrastats log
   (`/mnt/data/projects/doorbell-tegrastats.log`).
 

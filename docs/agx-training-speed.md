@@ -14,7 +14,8 @@ Branch: `perf/agx-training-speed` (from `feat/agx-training`).
 | 0 | Instrumentation: stage timestamps, tegrastats log, timing metrics in MLflow | **done** (2026-12-05), not yet exercised by a full AGX run |
 | 2A | Spike: Keras on the JAX backend | **done** (2026-12-05) |
 | 2 | Remove Keras-on-torch overhead | **done** (2026-12-05): option 1 taken, numpy-2 stack + JAX is the default training backend. log-mel `train_model` 48 → 15 min on the AGX |
-| 1 | CV folds in parallel processes | open: re-measure first, the CPU bottleneck it targeted is gone |
+| – | Full `agx.sh start` run under JAX | **done** (2026-12-05): ~5 h → ~1 h 50 min equivalent, see below |
+| 1 | CV folds in parallel processes | open, deprioritised: GPU is at 50% (mfcc) / 82% (stft) now, and logmel+mfcc are ~28 min combined |
 | 3 | Accuracy-affecting speedups (batch size, patience, bf16) | open |
 | 4 | Scheduling (variants concurrently, `jetson_clocks`) | open |
 
@@ -214,8 +215,54 @@ speed-up (4.6×) is larger than the stage speed-up (3.2×).
 `max_score_deviation` rose (0.156 → 0.225, against the 0.5 threshold); it is
 observational and `f1_drop`/agreement improved, but watch it on the next runs.
 
+## Full run under JAX (2026-12-05)
+
+`agx.sh start` at `f1310f7`. Labels came back unchanged (refetch: 4 s), so the
+baseline stages were all cached and the log-mel numbers are the ones from the
+check above; mfcc, stft and yamnet ran on the same dataset as the 2026-12-04
+torch run. yamnet/xgboost reproduced its 2026-12-04 scores exactly
+(0.9215 ± 0.0209, every fold identical), which confirms the dataset and the
+yamnet features did not move under the numpy-2 bump.
+
+| Variant | torch 2026-12-04: val F1 | JAX: val F1 | torch: `train_model` | JAX: `train_model` | JAX epochs / s per epoch / ms per step |
+|---|---|---|---|---|---|
+| logmel | 0.9654 ± 0.0248 (worst 0.9187) | 0.9724 ± 0.0172 (worst 0.9427) | ~48 min | 15.2 min | 226 / 3.6 / 10 |
+| mfcc | 0.9678 ± 0.0149 (worst 0.9391) | 0.9633 ± 0.0196 (worst 0.9263) | ~33 min | 12.3 min | 181 / 3.6 / 10 |
+| stft | 0.9748 ± 0.0292 (worst 0.9171) | 0.9786 ± 0.0170 (worst 0.9456) | ~2 h 28 min | 69.5 min | 213 / 16.8 / 46 |
+| yamnet (xgb) | 0.9215 ± 0.0209 | 0.9215 ± 0.0209 | – | 3.5 min | – |
+
+Whole variants: mfcc 43 → 14 min, stft 2 h 39 → 73 min, yamnet 6 → 4 min;
+`dvc push` 10 min → 10 s (little new). A full run with an uncached baseline
+would now be roughly 1 h 50 min (plus any data-prep stages new labels trigger),
+against ~5 h.
+
+mfcc is the one variant that came out lower (−0.0045 mean, all within one std;
+two folds up, three down). Single seed each, so treat the F1 differences in
+both directions as noise until a second seed says otherwise.
+
+int8 quantization (all gates passed): logmel `f1_drop` 0.0003 /
+`max_score_deviation` 0.225; stft 0.0062 / 0.327; **mfcc 0.0029 / 0.506**,
+i.e. at least one chunk moved by more than the 0.5 decision threshold under
+int8. Not shipped (the ESP32 runs log-mel), but it is the largest deviation
+recorded so far.
+
+Utilisation during training (tegrastats, 5 s samples): mfcc GR3D avg 50%,
+busiest CPU core avg 64%; stft GR3D avg **82%**, busiest core 59%. The
+one-core-at-100% pattern is gone; stft is now GPU-bound and is ~65% of the run.
+
+### What that means for the remaining phases
+
+- **stft is the critical path** (73 of ~110 min). Batch size does not help it
+  (measured), parallel folds would contend for a GPU that is already at 82%.
+  The levers left are bf16 mixed precision (Phase 3) and running mfcc/yamnet
+  concurrently with it (Phase 4, would hide ~18 min).
+- **Phase 1 (parallel folds)** now targets only logmel+mfcc (~28 min), with the
+  GPU at ~50% — maybe 1.5×, i.e. ~10 min. Low priority.
+
 ## Progress log
 
+- **2026-12-05 (evening)**: Full `agx.sh start` under JAX done (16:22–17:54); results
+  above. Next candidates: bf16 for stft, then running variants concurrently.
 - **2026-12-05 (later)**: Option 1 chosen. numpy-2 stack + JAX landed
   (`50b2d18`, `6903183`), parity measured on both machines, log-mel retrained
   on the AGX on JAX (`c950f10`, tegrastats in

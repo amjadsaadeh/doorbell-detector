@@ -25,5 +25,8 @@ def build_model(input_shape: tuple[int, int, int], dropout: float):
     x = layers.ReLU()(x)
     x = layers.GlobalAveragePooling2D()(x)
     x = layers.Dropout(dropout)(x)
-    outputs = layers.Dense(1, activation="sigmoid")(x)
+    # float32 whatever the global dtype policy: under mixed precision
+    # (model.cnn.precision) a bf16 sigmoid would only resolve ~3 significant
+    # digits of the score the loss and the 0.5 threshold work on.
+    outputs = layers.Dense(1, activation="sigmoid", dtype="float32")(x)
     return keras.Model(inputs, outputs)

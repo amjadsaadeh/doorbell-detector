@@ -12,7 +12,7 @@ flock -n 9 || { echo "a pipeline run is already in progress" >&2; exit 1; }
 set -a; source .env; set +a
 export PATH="$PWD/.venv/bin:$PATH"
 # Quantization needs TensorFlow, and ~/.keras/keras.json on the AGX defaults to
-# torch. Training picks torch itself, see train_model.select_backend.
+# torch. Training picks JAX itself, see train_model.select_backend.
 export KERAS_BACKEND=tensorflow
 
 # GPU/CPU/RAM utilisation for the whole run, next to the pipeline log, so a

@@ -28,7 +28,8 @@ git config user.name "$(git config user.name)"
 git config user.email "$(git config user.email)"
 git checkout -q "$BRANCH" 2>/dev/null || git checkout -q -b "$BRANCH" "refs/incoming/$BRANCH"
 git merge -q --ff-only "refs/incoming/$BRANCH"
-~/.local/bin/uv sync --python 3.12git log --oneline -1
+~/.local/bin/uv sync --python 3.12
+git log --oneline -1
 EOF
     scp -pq .env "$HOST:$DIR/.env"
     ssh "$HOST" "chmod 600 $DIR/.env"

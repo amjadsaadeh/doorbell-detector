@@ -332,6 +332,9 @@ ops/agx/agx.sh fetch    # merge the AGX's dvc.lock commit, get experiments, dvc 
 - **Keras-on-torch was CPU-bound** there (one core at 100%, GPU ~20%); JAX made log-mel
   `train_model` 48 → 15 min. The speed-up plan, measurements and its progress live in
   `docs/agx-training-speed.md`; `ops/agx/bench_train.py` re-measures.
+  `TRAIN_FOLD_WORKERS=N` trains the CV folds in N processes (env, not a param, so
+  it never invalidates the cache); `pipeline.sh` uses 5 for log-mel/mfcc and 1 for
+  stft. Fold scores move ±0.01 between *serial* runs too (XLA GPU nondeterminism).
   `pipeline.sh` writes per-stage `=== … STAGE` timestamps and a tegrastats log
   (`/mnt/data/projects/doorbell-tegrastats.log`).
 

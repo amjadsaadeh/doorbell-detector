@@ -15,7 +15,7 @@ Branch: `perf/agx-training-speed` (from `feat/agx-training`).
 | 2A | Spike: Keras on the JAX backend | **done** (2026-12-05) |
 | 2 | Remove Keras-on-torch overhead | **done** (2026-12-05): option 1 taken, numpy-2 stack + JAX is the default training backend. log-mel `train_model` 48 → 15 min on the AGX |
 | – | Full `agx.sh start` run under JAX | **done** (2026-12-05): ~5 h → ~1 h 50 min equivalent, see below |
-| 1 | CV folds in parallel processes | open, deprioritised: GPU is at 50% (mfcc) / 82% (stft) now, and logmel+mfcc are ~28 min combined |
+| 1 | CV folds in parallel processes | **done** (2026-12-05): `TRAIN_FOLD_WORKERS`, 5 for log-mel/mfcc (CV loop 1.3–1.45×), stft stays serial (no gain, 39 GB RAM) |
 | 3 | Accuracy-affecting speedups (batch size, patience, bf16) | open |
 | 4 | Scheduling (variants concurrently, `jetson_clocks`) | open |
 
@@ -257,9 +257,58 @@ one-core-at-100% pattern is gone; stft is now GPU-bound and is ~65% of the run.
   The levers left are bf16 mixed precision (Phase 3) and running mfcc/yamnet
   concurrently with it (Phase 4, would hide ~18 min).
 - **Phase 1 (parallel folds)** now targets only logmel+mfcc (~28 min), with the
-  GPU at ~50% — maybe 1.5×, i.e. ~10 min. Low priority.
+  GPU at ~50% — maybe 1.5×, i.e. ~10 min. Low priority. (Done: ~1.3–1.45× on
+  the CV loop, see below.)
+
+## Phase 1: parallel folds — results (2026-12-05)
+
+Branch `perf/agx-parallel-folds` (stacked on `perf/agx-training-speed`).
+`TRAIN_FOLD_WORKERS=N` (env, default 1) trains the CV folds in N spawned
+processes. Each worker reloads `balanced_data.h5` itself, never touches
+MLflow, and returns its fold's scores, OOF predictions and best epoch; the
+parent logs them in fold order and does the refit, exactly as before. It is an
+env var rather than a param on purpose: worker count must not invalidate the
+`train_model` cache. The flip side is that DVC cannot tell a 1-worker run from
+a 5-worker one, so forcing a comparison rerun needs a no-op override
+(`-S training.n_eval_folds=5`), not `-f` (which reruns the whole chain).
+
+All runs on the AGX, JAX backend, same dataset:
+
+| Run | workers | cv_seconds | CV epochs | s/epoch (per fold) | GPU mean | peak RAM | val F1 |
+|---|---|---|---|---|---|---|---|
+| log-mel `6903183` | 1 | 775 | 197 | 3.73 | ~50% | – | 0.9724 ± 0.0172 |
+| log-mel `a19e13d` forced | 1 | 645 | 159 | 3.76 | – | – | 0.9644 ± 0.0254 |
+| log-mel `a19e13d` | 5 | **534** | 187 | 9.88 | 66% | 18.6 GB | 0.9730 ± 0.0142 |
+| stft `f1310f7` | 1 | 3598 | 186 | 16.55 | 82% | – | 0.9786 |
+| stft `a19e13d` | 5 | 3621 | 204 | 71.8 | 88% | **39 GB** | 0.9784 ± 0.0235 |
+
+- **log-mel/mfcc: ~1.3–1.45× on the CV loop.** Epoch throughput is 1.9×
+  (5 × 3.75 s vs 9.88 s), but the wall time is bound by the slowest fold and
+  every worker pays its own interpreter start, data load and XLA compile
+  (~2 min with the GPU at 0%). At equal epoch counts (187) serial would take
+  ~700 s, against 534 s. Saves ~2–4 min per variant.
+- **stft: no gain.** Five folds share a GPU that was already at 82%; aggregate
+  throughput barely moves (14.4 vs 16.6 s/epoch) and peak RAM goes to 39 of
+  61 GB. stft stays serial.
+- **Results are not bit-identical, and neither are two serial runs.** The
+  same commit run serially twice gave fold 2 = 0.9427 and 0.9152, and the
+  early-stopping epoch counts differ (197 vs 159). XLA on the GPU is not
+  deterministic at this level, so the parallel run's 0.9730 is inside the
+  serial run-to-run spread; the worker count itself changes nothing (the
+  unit test asserts serial == parallel on CPU). Note the consequence for
+  comparing variants: a ±0.01 move in `val_f1_score` between two runs is noise.
+
+**Decision:** `pipeline.sh` sets `TRAIN_FOLD_WORKERS=5` for the log-mel
+baseline and mfcc, and 1 for stft. Net effect on a full run: ~5 min, out of ~1 h 50.
+The remaining time is stft (73 min); see Phase 3 (bf16) and Phase 4.
 
 ## Progress log
+
+- **2026-12-05 (night)**: Phase 1 done on `perf/agx-parallel-folds` (`a19e13d`):
+  1.3–1.45× on the log-mel/mfcc CV loop, nothing on stft; enabled for
+  log-mel/mfcc in `pipeline.sh`. GPU nondeterminism measured (two serial runs:
+  0.9724 vs 0.9644). Logs: `/mnt/data/projects/doorbell-folds-check.log`,
+  `doorbell-folds-follow.log`, `doorbell-folds-tegra.log`.
 
 - **2026-12-05 (evening)**: Full `agx.sh start` under JAX done (16:22–17:54); results
   above. Next candidates: bf16 for stft, then running variants concurrently.

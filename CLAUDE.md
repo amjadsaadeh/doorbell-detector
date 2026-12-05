@@ -316,19 +316,22 @@ ops/agx/agx.sh fetch    # merge the AGX's dvc.lock commit, get experiments, dvc 
 - `deploy` goes straight over SSH, not through GitHub, and only fast-forwards: do not
   amend or rebase commits the AGX already has.
 - **Two Keras backends.** TensorFlow has no GPU wheels for ARM, so `train_model.py`
-  trains on torch (`select_backend`; override with `TRAIN_KERAS_BACKEND`).
+  trains on JAX (`select_backend`; override with `TRAIN_KERAS_BACKEND`, e.g. `torch`).
+  JAX needs numpy ≥ 2.2, which is why the stack is on numpy 2 / TF 2.20; that bump was
+  parity-checked (features bit-identical on the AGX, int8 predictions bit-identical),
+  see `docs/agx-training-speed.md`.
   `quantize_model` and `evaluate_quantized` need TensorFlow for TFLite.
   `~/.keras/keras.json` on the AGX defaults to torch, so anything run there by hand needs
   `KERAS_BACKEND=tensorflow` exported, as `pipeline.sh` does.
-- Load trained models with `compile=False`: the saved torch optimizer cannot be loaded
-  without torch.
-- `uv` installs the CUDA 13.2 torch build on ARM Linux and the CPU build elsewhere.
+- Load trained models with `compile=False`: a saved optimizer from another backend
+  cannot be loaded without that backend.
+- `uv` installs the CUDA 13 builds of jax (and torch) on ARM Linux, CPU builds elsewhere.
 - `dvc push` covers the workspace only. Variant outputs stay in the AGX's DVC cache; their
   refs come back with `fetch` (`dvc exp list -A`) and their models are in MLflow.
 - A fresh AGX needs `sudo apt install ffmpeg portaudio19-dev`.
-- **Training there is CPU-bound, not GPU-bound**: Keras-on-torch at batch 32 keeps one
-  core at 100% and the GPU at ~20%. The speed-up plan, measurements and its progress
-  live in `docs/agx-training-speed.md`; `ops/agx/bench_train.py` re-measures.
+- **Keras-on-torch was CPU-bound** there (one core at 100%, GPU ~20%); JAX made log-mel
+  `train_model` 48 → 15 min. The speed-up plan, measurements and its progress live in
+  `docs/agx-training-speed.md`; `ops/agx/bench_train.py` re-measures.
   `pipeline.sh` writes per-stage `=== … STAGE` timestamps and a tegrastats log
   (`/mnt/data/projects/doorbell-tegrastats.log`).
 

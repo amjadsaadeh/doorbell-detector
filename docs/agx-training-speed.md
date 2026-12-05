@@ -12,9 +12,9 @@ Branch: `perf/agx-training-speed` (from `feat/agx-training`).
 | Phase | What | Status |
 |---|---|---|
 | 0 | Instrumentation: stage timestamps, tegrastats log, timing metrics in MLflow | **done** (2026-12-05), not yet exercised by a full AGX run |
-| 2A | Spike: Keras on the JAX backend | **done** (2026-12-05): fast, but needs a numpy-2 stack bump. Decision pending, see below |
-| 1 | CV folds in parallel processes | open |
-| 2 | Remove Keras-on-torch overhead (2A adopt, or 2B plain-torch loop) | open, blocked on the 2A decision |
+| 2A | Spike: Keras on the JAX backend | **done** (2026-12-05) |
+| 2 | Remove Keras-on-torch overhead | **done** (2026-12-05): option 1 taken, numpy-2 stack + JAX is the default training backend. log-mel `train_model` 48 → 15 min on the AGX |
+| 1 | CV folds in parallel processes | open: re-measure first, the CPU bottleneck it targeted is gone |
 | 3 | Accuracy-affecting speedups (batch size, patience, bf16) | open |
 | 4 | Scheduling (variants concurrently, `jetson_clocks`) | open |
 
@@ -146,9 +146,9 @@ numpy/scipy/numba (as was done for librosa 0.11), and a TFLite parity check
 under TF 2.22 — including that the converter's op versions still load in the
 ESP32's TFLite Micro.
 
-### Decision pending: how to adopt
+### Decision: option 1 (2026-12-05)
 
-1. **Bump the stack** (above) and add jax for aarch64. One environment, most
+1. **Bump the stack** (above) and add jax for aarch64. **← chosen** One environment, most
    work up front, plus the parity checks. Brings numpy 2 everywhere, which is
    overdue anyway.
 2. **A separate training-only venv on the AGX** for the `train_model` stage
@@ -160,12 +160,68 @@ ESP32's TFLite Micro.
 3. **Skip JAX, do 2B** (plain-torch loop). No dependency change; more code and
    a parity test to maintain.
 
-Accuracy under JAX is not yet verified (different RNG streams and kernels):
-whichever path, compare a real 5-fold `val_f1_score` against the 2026-12-04
-torch numbers before switching.
+## Phase 2: numpy-2 bump + JAX — verification
+
+Shipped as a minimal bump (`50b2d18`): numpy 2.2.6 (the floor for jax 0.12),
+scipy 1.15.3, numba 0.61.2 / llvmlite 0.44.0, tensorflow 2.20.0 (the first
+without a numpy < 2.2 cap), label-studio-sdk dropped, `jax==0.12.1` everywhere
+plus `jax[cuda13]` on linux/aarch64. Pins were kept as low as resolves rather
+than the 2.5/2.22 the unconstrained resolver picked. `select_backend` defaults to
+`jax` (`TRAIN_KERAS_BACKEND=torch` still works) and turns off XLA's 75% GPU
+memory preallocation, which on the Jetson is system RAM.
+
+**Parity, measured with the old and new environment on the same machine**
+(three recordings: a short doorbell clip, the longest file, the bell template;
+md5 of the float32 arrays; the int8 graph rebuilt from the same trained model
+and calibration chunks):
+
+| | AGX (where the pipeline extracts) | dev box (x86) |
+|---|---|---|
+| logmel, mfcc | **bit-identical** | differ in the last float32 bit (max rel 1e-7 logmel, 5e-3 on near-zero mfcc coefficients) |
+| stft, yamnet | **bit-identical** | **bit-identical** |
+| int8 TFLite ops + op versions | identical | identical |
+| int8 TFLite predictions (500 calibration chunks) | bit-identical | bit-identical |
+| TFLite bytes | 26976 → 26904 (TF 2.20 converter metadata) | same |
+| `frontend_tables.h` (ESP32) | – | regenerates unchanged |
+
+The x86 difference is numpy 2's bundled OpenBLAS in the mel projection: the
+mel filterbank and the STFT power spectrum are bit-identical, `fb.dot(S)` is
+not. Features have only ever been extracted on the AGX for training, where
+nothing moved, so `data/features/` is not invalidated. (x86 and the AGX
+already disagreed with each other in the last bit before the bump.)
+
+TF 2.20 warns that `tf.lite.Interpreter` is deprecated in favour of
+`ai_edge_litert`; it still works, but the next TF bump likely needs that swap.
+
+**Accuracy: log-mel retrained on JAX, same dataset as the 2026-12-04 torch run**
+(`c950f10`, MLflow `cnn-logmel@6903183`):
+
+| | torch (2026-12-04) | JAX (2026-12-05) |
+|---|---|---|
+| fold 0 / 1 / 2 / 3 / 4 val F1 | 0.9825 / 0.9610 / 0.9187 / 0.9802 / 0.9844 | 0.9858 / 0.9641 / 0.9427 / 0.9799 / 0.9897 |
+| `val_f1_score` | 0.9654 ± 0.0248 | **0.9724 ± 0.0172** |
+| worst fold | 0.9187 | 0.9427 |
+| `final_fit_epochs` | 21 | 29 |
+| int8 `f1_drop` | 0.0012 | 0.0003 |
+| int8 `max_score_deviation` | 0.156 | 0.225 |
+| epochs / epoch time / ms per step | 175 / 16.6 s / 46 | 226 / 3.6 s / 10 |
+| `train_model` stage | ~48 min | **15 min** |
+
+Not a bit-reproduction (different RNG streams and kernels), and one seed is
+not enough to call JAX *better*, but nothing regressed: every fold within
+noise or above. JAX ran more epochs (later best epochs), so the per-epoch
+speed-up (4.6×) is larger than the stage speed-up (3.2×).
+`max_score_deviation` rose (0.156 → 0.225, against the 0.5 threshold); it is
+observational and `f1_drop`/agreement improved, but watch it on the next runs.
 
 ## Progress log
 
+- **2026-12-05 (later)**: Option 1 chosen. numpy-2 stack + JAX landed
+  (`50b2d18`, `6903183`), parity measured on both machines, log-mel retrained
+  on the AGX on JAX (`c950f10`, tegrastats in
+  `/mnt/data/projects/doorbell-jax-check-tegra.log`). Next: a full
+  `agx.sh start` run to get stft/mfcc timings under JAX and the Phase 0 stage
+  timestamps, then decide whether Phase 1 is still worth it.
 - **2026-12-05**: Measured the baseline and benchmarks above. Phase 0
   implemented. JAX spike done; findings above. Also fixed `agx.sh deploy`
   (bb2e837 had merged its `uv sync` and `git log` lines, so deploy failed

@@ -326,6 +326,11 @@ ops/agx/agx.sh fetch    # merge the AGX's dvc.lock commit, get experiments, dvc 
 - `dvc push` covers the workspace only. Variant outputs stay in the AGX's DVC cache; their
   refs come back with `fetch` (`dvc exp list -A`) and their models are in MLflow.
 - A fresh AGX needs `sudo apt install ffmpeg portaudio19-dev`.
+- **Training there is CPU-bound, not GPU-bound**: Keras-on-torch at batch 32 keeps one
+  core at 100% and the GPU at ~20%. The speed-up plan, measurements and its progress
+  live in `docs/agx-training-speed.md`; `ops/agx/bench_train.py` re-measures.
+  `pipeline.sh` writes per-stage `=== … STAGE` timestamps and a tegrastats log
+  (`/mnt/data/projects/doorbell-tegrastats.log`).
 
 ## GSD Workflow
 

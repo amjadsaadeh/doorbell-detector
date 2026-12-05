@@ -41,7 +41,7 @@ EOF
     ssh "$HOST" "tail -n 3 $LOG"
     ;;
   status)
-    ssh "$HOST" "grep -aE '^===|^Running stage|^fold |^val_f1|Traceback' $LOG | tail -n 30; echo ---; tail -c 600 $LOG | tr '\\r' '\\n' | tail -n 3"
+    ssh "$HOST" "grep -aE '^===|^fold |^val_f1|Traceback' $LOG | tail -n 30; echo ---; tail -c 600 $LOG | tr '\\r' '\\n' | tail -n 3; echo ---; tail -n 1 $DIR/../doorbell-tegrastats.log 2>/dev/null | grep -oE 'RAM [^ ]+|CPU \\[[^]]*\\]|GR3D_FREQ [^ ]+'"
     ;;
   fetch)
     git fetch "$HOST:$DIR" "$BRANCH"

@@ -15,10 +15,31 @@ export PATH="$PWD/.venv/bin:$PATH"
 # torch. Training picks torch itself, see train_model.select_backend.
 export KERAS_BACKEND=tensorflow
 
+# GPU/CPU/RAM utilisation for the whole run, next to the pipeline log, so a
+# slow stage can be told apart as GPU-bound or stuck on one CPU core.
+TEGRA_LOG=${TEGRA_LOG:-../doorbell-tegrastats.log}
+if command -v tegrastats >/dev/null; then
+  tegrastats --interval 5000 > "$TEGRA_LOG" 2>&1 &
+  TEGRA_PID=$!
+  trap 'kill $TEGRA_PID 2>/dev/null' EXIT
+fi
+
+# dvc prints "Running stage 'x':" with no time; prefix a timestamped marker so
+# per-stage durations can be read off the log.
+stamp_stages() {
+  local line
+  while IFS= read -r line; do
+    case $line in
+      "Running stage "*) echo "=== $(date -Is) STAGE ${line#Running stage }" ;;
+    esac
+    printf '%s\n' "$line"
+  done
+}
+
 step() {
   local name=$1 rc; shift
   echo "=== $(date -Is) START $name"
-  "$@"; rc=$?
+  "$@" 2>&1 | stamp_stages; rc=${PIPESTATUS[0]}
   echo "=== $(date -Is) END $name rc=$rc"
   return $rc
 }

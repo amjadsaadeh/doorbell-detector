@@ -3,7 +3,14 @@ import unittest.mock
 
 import numpy as np
 
-from src.train_cnn import build_model, fold_workers, normalization_stats, run_folds
+from src.train_cnn import (
+    as_float32,
+    build_and_compile,
+    build_model,
+    fold_workers,
+    normalization_stats,
+    run_folds,
+)
 
 
 class TestNormalizationStats(unittest.TestCase):
@@ -74,6 +81,37 @@ class TestRunFolds(unittest.TestCase):
             self.assertEqual(fold_workers(), 5)
         with unittest.mock.patch.dict("os.environ", {}, clear=True):
             self.assertEqual(fold_workers(), 1)
+
+
+class TestMixedPrecision(unittest.TestCase):
+
+    PARAMS = {**TestRunFolds.MODEL_PARAMS, "precision": "mixed_bfloat16"}
+
+    def test_trains_in_bf16_and_hands_back_float32(self):
+        import keras
+
+        X = np.random.default_rng(0).normal(size=(16, 8, 10, 1)).astype(np.float32)
+        y = (X.mean(axis=(1, 2, 3)) > 0).astype(np.float32)
+        model = build_and_compile(X.shape[1:], self.PARAMS)
+        # bf16 compute everywhere but the output layer, and the global
+        # policy is left as it was
+        self.assertEqual(model.layers[1].compute_dtype, "bfloat16")
+        self.assertEqual(model.layers[-1].compute_dtype, "float32")
+        self.assertEqual(keras.config.dtype_policy().name, "float32")
+        model.fit(X, y, epochs=1, batch_size=8, verbose=0)
+
+        clone = as_float32(model, self.PARAMS)
+        self.assertTrue(all(layer.compute_dtype == "float32" for layer in clone.layers))
+        for a, b in zip(model.get_weights(), clone.get_weights()):
+            np.testing.assert_array_equal(a, b)
+        # same weights, compute precision is the only difference
+        np.testing.assert_allclose(
+            model.predict(X, verbose=0), clone.predict(X, verbose=0), atol=0.05
+        )
+
+    def test_float32_is_a_no_op(self):
+        model = build_model((8, 10, 1), 0.0)
+        self.assertIs(as_float32(model, TestRunFolds.MODEL_PARAMS), model)
 
 
 if __name__ == "__main__":

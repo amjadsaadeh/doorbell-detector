@@ -14,6 +14,10 @@ export PATH="$PWD/.venv/bin:$PATH"
 # Quantization needs TensorFlow, and ~/.keras/keras.json on the AGX defaults to
 # torch. Training picks JAX itself, see train_model.select_backend.
 export KERAS_BACKEND=tensorflow
+# CV folds in parallel processes: 1.3-1.45x on log-mel/mfcc. stft overrides it
+# to 1 below (GPU already saturated, 5 copies peak at 39 GB RAM). See
+# docs/agx-training-speed.md, Phase 1.
+export TRAIN_FOLD_WORKERS=${TRAIN_FOLD_WORKERS:-5}
 
 # GPU/CPU/RAM utilisation for the whole run, next to the pipeline log, so a
 # slow stage can be told apart as GPU-bound or stuck on one CPU core.
@@ -64,7 +68,7 @@ step label-issues python src/label_issues.py
 variant mfcc-cnn -S feature_extraction.type=mfcc \
   -S feature_extraction.features_dir=./data/features/mfcc-40c-320hop \
   -S +feature_extraction.n_mfcc=40
-variant stft-cnn -S feature_extraction.type=stft \
+TRAIN_FOLD_WORKERS=1 variant stft-cnn -S feature_extraction.type=stft \
   -S feature_extraction.features_dir=./data/features/stft-256fft-128hop \
   -S feature_extraction.n_fft=256 -S feature_extraction.hop_length=128
 variant yamnet-xgb -S feature_extraction.type=yamnet \

@@ -121,8 +121,9 @@ full parameter reference and the per-stage command list.
   records for `balanced_data.h5`, so a run traces to an exact `dvc pull`-able dataset —
   and because both stages now tag it, a model and its int8 counterpart can be joined.
   A `+dirty` suffix on the run name marks a run whose tracked source did not match its
-  commit. `dvc.lock` is always excluded from that check, since the `dvc repro` running
-  the stage rewrites it and would otherwise mark every run dirty. Under `dvc exp run`,
+  commit. `dvc.lock` and `models/quantized_metrics.json` are always excluded from that
+  check, since the `dvc repro` running the stage rewrites them and would otherwise mark
+  every run dirty. Under `dvc exp run`,
   `params.yaml` is excluded too: `-S` applies overrides by rewriting it, and DVC records
   that rewrite in the experiment. Without that second exclusion every swept variant of
   the first clean sweep came out `+dirty` with nothing actually uncommitted.
@@ -296,6 +297,36 @@ Has its own README (setup, serial log, OTA, rollback); the non-obvious parts:
   and refuses to detect if parity or arena/latency checks fail.
 - Host tests: `./build.sh test -e native` (sigv4, detection logic).
 
+## Training on the AGX (`ops/agx/`)
+
+Full training runs belong on the Jetson AGX Orin (`ssh agx`, 61 GB RAM, CUDA), not on
+the dev machine: it has 8 GB and no GPU, and an STFT run took it down on 2026-11-30.
+
+```
+ops/agx/agx.sh deploy   # push HEAD to the AGX, sync deps and .env (commit first)
+ops/agx/agx.sh start    # refetch labels, log-mel baseline, then mfcc, stft, yamnet
+ops/agx/agx.sh status   # stages, fold scores, last log lines
+ops/agx/agx.sh fetch    # merge the AGX's dvc.lock commit, get experiments, dvc pull
+```
+
+- The repo is at `/mnt/data/projects/doorbell-detector` (NVMe; the root disk is small),
+  the log at `/mnt/data/projects/doorbell-pipeline.log`. `start` runs detached, so it
+  survives disconnects. On 2026-12-04 (14106 chunks) it took about 5 h: baseline 64 min,
+  mfcc 43 min, stft 2 h 39 min, yamnet 6 min.
+- `deploy` goes straight over SSH, not through GitHub, and only fast-forwards: do not
+  amend or rebase commits the AGX already has.
+- **Two Keras backends.** TensorFlow has no GPU wheels for ARM, so `train_model.py`
+  trains on torch (`select_backend`; override with `TRAIN_KERAS_BACKEND`).
+  `quantize_model` and `evaluate_quantized` need TensorFlow for TFLite.
+  `~/.keras/keras.json` on the AGX defaults to torch, so anything run there by hand needs
+  `KERAS_BACKEND=tensorflow` exported, as `pipeline.sh` does.
+- Load trained models with `compile=False`: the saved torch optimizer cannot be loaded
+  without torch.
+- `uv` installs the CUDA 13.2 torch build on ARM Linux and the CPU build elsewhere.
+- `dvc push` covers the workspace only. Variant outputs stay in the AGX's DVC cache; their
+  refs come back with `fetch` (`dvc exp list -A`) and their models are in MLflow.
+- A fresh AGX needs `sudo apt install ffmpeg portaudio19-dev`.
+
 ## GSD Workflow
 
 This project uses [Get Shit Done](https://github.com/amjadsaadeh/gsd) for structured
@@ -372,6 +403,7 @@ matching, GPIO button trigger, Prometheus metrics/health endpoint.
 | `src/quantize_model.py` | int8 conversion + the DVC-tracked calibration set |
 | `src/evaluate_quantized.py` | float-vs-int8 delta, the gate, and its diagnostics |
 | `src/paths.py` | Canonical artifact locations shared by the stage scripts |
+| `ops/agx/` | Runs the pipeline on the Jetson AGX (`agx.sh` here, `pipeline.sh` there) |
 | `params.yaml` | ML pipeline parameters (not used by detector) |
 | `.env` | Git-ignored credentials for Label Studio + MinIO + MLflow |
 | `.planning/REQUIREMENTS.md` | 15 v1 requirements with REQ-IDs |

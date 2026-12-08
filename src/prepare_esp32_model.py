@@ -78,7 +78,7 @@ def prepare():
     from evaluate_quantized import score_pair, gate_passed
     from tflite_utils import build_export_model
     X, y, _, _, _ = load_dataset(params)
-    trained = tf.keras.models.load_model(ROOT / "models/trained/cnn_model.keras")
+    trained = tf.keras.models.load_model(ROOT / "models/trained/cnn_model.keras", compile=False)
     stats = np.load(ROOT / "models/trained/cnn_normalization.npz")
     export_model = build_export_model(trained, stats["mean"], stats["std"])
     metrics, detail = score_pair(export_model, model, X, y)

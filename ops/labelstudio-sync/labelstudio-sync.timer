@@ -1,0 +1,15 @@
+[Unit]
+Description=Periodically sync Label Studio cloud storages
+
+[Timer]
+# Hourly, spread over 5 min so it doesn't line up with other :00 jobs.
+# Change to e.g. *:0/15 for every 15 minutes, or daily for once a day.
+OnCalendar=hourly
+RandomizedDelaySec=5min
+# Catch up once after downtime instead of silently skipping.
+Persistent=true
+# Also run shortly after boot.
+OnBootSec=5min
+
+[Install]
+WantedBy=timers.target

@@ -116,7 +116,9 @@ def main():
     # added below is what consumes raw features, exactly like the firmware.
     X, _, _, _, _ = load_dataset(params)
 
-    trained = keras.models.load_model(MODEL_PATH)
+    # compile=False: a model trained on the torch backend (AGX) carries a torch
+    # optimizer that cannot be loaded without torch, and inference needs none.
+    trained = keras.models.load_model(MODEL_PATH, compile=False)
     stats = np.load(NORMALIZATION_PATH)
     export_model = build_export_model(trained, stats["mean"], stats["std"])
 

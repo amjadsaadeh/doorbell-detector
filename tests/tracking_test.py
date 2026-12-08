@@ -219,8 +219,12 @@ def test_dirty_workspace_never_promotes_champion(repo, monkeypatch, filename, st
 
 def test_pipeline_outputs_do_not_block_champion(repo, monkeypatch):
     monkeypatch.delenv("DVC_EXP_NAME", raising=False)
+    metrics = repo / "models" / "quantized_metrics.json"
+    metrics.parent.mkdir()
+    metrics.write_text("{}\n")
     (repo / "dvc.lock").write_text("initial\n")
     _commit_params(repo)
     (repo / "dvc.lock").write_text("updated by repro\n")
+    metrics.write_text('{"f1_drop": 0.001}\n')
     (repo / "output.h5").write_text("untracked output\n")
     assert tracking.promotes_champion(passed=True) is True

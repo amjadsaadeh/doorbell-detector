@@ -46,12 +46,14 @@ def main():
     balanced_df = pd.read_csv(MANIFEST_PATH)
 
     chunks = balanced_df.parallel_apply(
+        # .copy(): the slicers return views, and a view keeps its recording's
+        # whole feature array alive. Across all chunks that is 12.5 GB for stft.
         lambda row: spec.slice_chunk(
             load_features(row["audio_file_name"], features_dir),
             row["chunk_start"],
             row["chunk_end"],
             feature_params,
-        ),
+        ).copy(),
         axis=1,
     )
 

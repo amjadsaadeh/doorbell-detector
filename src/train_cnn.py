@@ -44,16 +44,47 @@ def normalization_stats(X_train: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return mean, np.maximum(std, 1e-6)
 
 
+def precision(model_params: dict) -> str:
+    """Keras dtype policy to train under: "float32" (default) or
+    "mixed_bfloat16" (bf16 compute, float32 weights; docs/agx-training-speed.md,
+    phase 3). Not in params.yaml: set it with
+    `dvc exp run -S +model.cnn.precision=mixed_bfloat16`, so that the
+    float32 default leaves every cached train_model untouched."""
+    return model_params.get("precision", "float32")
+
+
 def build_and_compile(input_shape, model_params: dict):
     import keras
 
-    model = build_model(input_shape, model_params["dropout"])
+    # The policy is read when a layer is created, so it only needs to be
+    # global while building; restored right after so nothing else (the
+    # float32 copy below, the tests) inherits it.
+    keras.config.set_dtype_policy(precision(model_params))
+    try:
+        model = build_model(input_shape, model_params["dropout"])
+    finally:
+        keras.config.set_dtype_policy("float32")
     model.compile(
         optimizer=keras.optimizers.Adam(model_params["learning_rate"]),
         loss="binary_crossentropy",
         metrics=["accuracy"],
     )
     return model
+
+
+def as_float32(model, model_params: dict):
+    """The same weights in an all-float32 model.
+
+    Mixed precision keeps the variables in float32 already, so this is a lossless
+    copy that drops only the bf16 compute. Everything downstream sees float32:
+    the scores (OOF predictions, metrics) come from the model as it is shipped,
+    and quantize_model converts the same graph it always did.
+    """
+    if precision(model_params) == "float32":
+        return model
+    clone = build_model(model.input_shape[1:], model_params["dropout"])
+    clone.set_weights(model.get_weights())
+    return clone
 
 
 # ---- One CV fold, runnable in this process or a worker process ----
@@ -144,6 +175,7 @@ def train_fold(fold, train_idx, test_idx, model_params, random_state, keep_epoch
         verbose=0,
     )
     fit_seconds = time.perf_counter() - fit_started
+    model = as_float32(model, model_params)
 
     # Keep the raw sigmoid, not just the thresholded label: how close
     # a chunk sat to the boundary is what the inspector filters on.
@@ -234,6 +266,7 @@ def main():
         mlflow.log_param("input_shape", str(X.shape[1:]))
         mlflow.log_param("test_size", training["test_size"])
         mlflow.log_params(model_params)
+        mlflow.log_param("precision", precision(model_params))
         log_data_quality()
 
         val_per_fold, train_per_fold, test_fractions, best_epochs = [], [], [], []
@@ -390,6 +423,7 @@ def main():
             verbose=2,
         )
         mlflow.log_metric("final_fit_seconds", time.perf_counter() - fit_started)
+        model = as_float32(model, model_params)
 
         y_full_pred = (model.predict(X_full, verbose=0)[:, 0] > 0.5).astype(int)
         # Named to keep it unmistakable that this is in-sample: it is a

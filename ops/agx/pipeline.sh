@@ -68,9 +68,11 @@ step label-issues python src/label_issues.py
 variant mfcc-cnn -S feature_extraction.type=mfcc \
   -S feature_extraction.features_dir=./data/features/mfcc-40c-320hop \
   -S +feature_extraction.n_mfcc=40
+# bf16: 2x per epoch on stft at unchanged F1 (docs/agx-training-speed.md, Phase 3)
 TRAIN_FOLD_WORKERS=1 variant stft-cnn -S feature_extraction.type=stft \
   -S feature_extraction.features_dir=./data/features/stft-256fft-128hop \
-  -S feature_extraction.n_fft=256 -S feature_extraction.hop_length=128
+  -S feature_extraction.n_fft=256 -S feature_extraction.hop_length=128 \
+  -S +model.cnn.precision=mixed_bfloat16
 variant yamnet-xgb -S feature_extraction.type=yamnet \
   -S feature_extraction.features_dir=./data/features/yamnet \
   -S training.head=xgboost

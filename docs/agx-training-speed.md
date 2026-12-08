@@ -16,7 +16,7 @@ Branch: `perf/agx-training-speed` (from `feat/agx-training`).
 | 2 | Remove Keras-on-torch overhead | **done** (2026-12-05): option 1 taken, numpy-2 stack + JAX is the default training backend. log-mel `train_model` 48 → 15 min on the AGX |
 | – | Full `agx.sh start` run under JAX | **done** (2026-12-05): ~5 h → ~1 h 50 min equivalent, see below |
 | 1 | CV folds in parallel processes | **done** (2026-12-05): `TRAIN_FOLD_WORKERS`, 5 for log-mel/mfcc (CV loop 1.3–1.45×), stft stays serial (no gain, 39 GB RAM) |
-| 3 | Accuracy-affecting speedups (batch size, patience, bf16) | open |
+| 3 | Accuracy-affecting speedups (batch size, patience, bf16) | bf16 **done** (2026-12-05) for stft: `train_model` 69 → 42 min, F1 unchanged within noise. Batch size/patience open |
 | 4 | Scheduling (variants concurrently, `jetson_clocks`) | open |
 
 ## Baseline (run of 2026-12-04, 14106 chunks, MAXN)
@@ -302,7 +302,57 @@ All runs on the AGX, JAX backend, same dataset:
 baseline and mfcc, and 1 for stft. Net effect on a full run: ~5 min, out of ~1 h 50.
 The remaining time is stft (73 min); see Phase 3 (bf16) and Phase 4.
 
+## Phase 3: bf16 mixed precision for stft — results (2026-12-05)
+
+Branch `perf/agx-bf16` (stacked on `perf/agx-parallel-folds`).
+`-S +model.cnn.precision=mixed_bfloat16` trains with bf16 compute and float32
+weights. The key is deliberately absent from `params.yaml`: `model` is a
+`train_model` param dependency as a whole, so adding a default there would
+invalidate every cached variant. The output Dense is pinned to float32, and
+both the fold models and the refit are copied to an all-float32 model before
+predicting and saving (lossless, the variables are float32 already). So the
+OOF scores, the metrics and `quantize_model` all see the same float32 graph
+as before.
+
+Microbenchmark (`bench_train.py keras --backend jax --precision …`, bs 32):
+
+| Shape | float32 | mixed_bfloat16 |
+|---|---|---|
+| stft 129x250 | 15.5 s/epoch | **7.2 s/epoch** (2.1×; warm-up 33 → 56 s) |
+| log-mel 40x100 | 3.69 s/epoch | 3.56 s/epoch (no gain) |
+
+Full stft variant on the AGX (`cnn-stft@c27cff9` vs `cnn-stft@f1310f7`, both serial):
+
+| | float32 | bf16 |
+|---|---|---|
+| s/epoch | 16.55 | **8.40** |
+| cv_seconds (epochs) | 3598 (186) | **2168** (216) |
+| final_fit_seconds (epochs) | 520 (27) | 306 (33) |
+| `train_model` run | 69 min | **42 min** |
+| GPU mean / peak RAM | 82% / – | 67% / 22.5 GB |
+| val F1 | 0.9786 ± 0.0170 (worst 0.9456) | 0.9775 ± 0.0241 (worst 0.9300) |
+| int8 f1_drop / max_score_deviation | 0.0062 / 0.327 | 0.0014 / 0.193 |
+
+- **2× per epoch, 1.65× on the stage.** Early stopping ran 16% more epochs this
+  time; with the run-to-run spread measured in Phase 1 that is noise, not a bf16
+  effect.
+- **Accuracy unchanged within noise.** The 0.001 drop in mean F1 and the worse
+  fold 2 (0.9300 vs 0.9456) are inside the spread of two identical float32
+  runs (log-mel: 0.9724 vs 0.9644, fold 2 0.9427 vs 0.9152).
+- **Quantization is no worse**, if anything better (max deviation 0.33 → 0.19).
+- **log-mel/mfcc stay float32.** No speed gain there, and the log-mel model is
+  the one that ships.
+
+**Decision:** `pipeline.sh` trains stft with `mixed_bfloat16`. A full run drops
+from ~1 h 50 to ~1 h 20. The GPU is now at 67% during stft, so 2–3 parallel
+folds for stft might pay off again (5 did not in float32, at 39 GB RAM).
+
 ## Progress log
+
+- **2026-12-05 (late night)**: Phase 3 bf16 for stft done on `perf/agx-bf16`
+  (`c27cff9`): stft `train_model` 69 → 42 min, val F1 0.9786 → 0.9775 (noise),
+  int8 gate passed. Enabled for stft in `pipeline.sh`. Logs:
+  `/mnt/data/projects/doorbell-bf16.log`, `doorbell-bf16-tegra.log`.
 
 - **2026-12-05 (night)**: Phase 1 done on `perf/agx-parallel-folds` (`a19e13d`):
   1.3–1.45× on the log-mel/mfcc CV loop, nothing on stft; enabled for

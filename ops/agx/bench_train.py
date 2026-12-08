@@ -9,6 +9,7 @@ worth of real chunks (random labels: speed, not accuracy, is measured here).
     # framework-overhead-free reference
     python ops/agx/bench_train.py torch --batch-size 32 [--compile reduce-overhead]
     # --shape 129x250 swaps in random data of the stft geometry
+    # --precision mixed_bfloat16 (keras mode) trains with bf16 compute
 
 Run from the repo root on the AGX; reads data/balanced_data.h5.
 """
@@ -26,6 +27,7 @@ parser.add_argument("--batch-size", type=int, default=32)
 parser.add_argument("--epochs", type=int, default=4, help="first one is warm-up")
 parser.add_argument("--shape", help="e.g. 129x250: random data of that geometry")
 parser.add_argument("--compile", help="torch.compile mode (torch mode)")
+parser.add_argument("--precision", default="float32", help="keras dtype policy, e.g. mixed_bfloat16")
 parser.add_argument("--data", default="data/balanced_data.h5")
 args = parser.parse_args()
 
@@ -53,6 +55,7 @@ if args.mode == "keras":
 
     from cnn_model import build_model
 
+    keras.config.set_dtype_policy(args.precision)
     model = build_model(X.shape[1:], 0.3)
     model.compile(optimizer=keras.optimizers.Adam(1e-3), loss="binary_crossentropy", metrics=["accuracy"])
 
@@ -65,7 +68,7 @@ if args.mode == "keras":
 
     model.fit(X, y, batch_size=bs, epochs=args.epochs, validation_data=(X[:2500], y[:2500]),
               verbose=0, callbacks=[Timer()])
-    label = f"keras/{keras.backend.backend()}"
+    label = f"keras/{keras.backend.backend()}/{args.precision}"
 else:
     import torch
     from torch import nn

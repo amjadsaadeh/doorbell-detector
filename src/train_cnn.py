@@ -12,6 +12,7 @@ train_xgboost.py so runs stay comparable across model families.
 """
 
 import os
+import time
 
 import matplotlib.pyplot as plt
 import mlflow
@@ -19,6 +20,7 @@ import numpy as np
 import yaml
 from sklearn.metrics import ConfusionMatrixDisplay
 
+from cnn_model import build_model
 from dataset import load_dataset
 from oof import DECISION_THRESHOLD, OutOfFoldPredictions
 from paths import MODEL_DIR
@@ -52,28 +54,6 @@ def build_and_compile(input_shape, model_params: dict):
         metrics=["accuracy"],
     )
     return model
-
-
-def build_model(input_shape: tuple[int, int, int], dropout: float):
-    import keras
-    from keras import layers
-
-    inputs = keras.Input(shape=input_shape)
-    x = layers.Conv2D(32, 3, padding="same", use_bias=False)(inputs)
-    x = layers.BatchNormalization()(x)
-    x = layers.ReLU()(x)
-    x = layers.MaxPooling2D(2)(x)
-    x = layers.SeparableConv2D(64, 3, padding="same", use_bias=False)(x)
-    x = layers.BatchNormalization()(x)
-    x = layers.ReLU()(x)
-    x = layers.MaxPooling2D(2)(x)
-    x = layers.SeparableConv2D(128, 3, padding="same", use_bias=False)(x)
-    x = layers.BatchNormalization()(x)
-    x = layers.ReLU()(x)
-    x = layers.GlobalAveragePooling2D()(x)
-    x = layers.Dropout(dropout)(x)
-    outputs = layers.Dense(1, activation="sigmoid")(x)
-    return keras.Model(inputs, outputs)
 
 
 def main():
@@ -111,12 +91,23 @@ def main():
         # eval_set metrics mlflow autologs for XGBoost. Only fold 0 gets one:
         # five overlapping series on the same step axis is unreadable.
         class EpochLogger(keras.callbacks.Callback):
+            def on_epoch_begin(self, epoch, logs=None):
+                self.started = time.perf_counter()
+
             def on_epoch_end(self, epoch, logs=None):
+                # epoch_seconds is how a training-speed change shows up in
+                # the comparison table; epoch 0 includes graph tracing/compile.
                 mlflow.log_metrics(
-                    {k: float(v) for k, v in (logs or {}).items()}, step=epoch
+                    {
+                        **{k: float(v) for k, v in (logs or {}).items()},
+                        "epoch_seconds": time.perf_counter() - self.started,
+                    },
+                    step=epoch,
                 )
 
         val_per_fold, train_per_fold, test_fractions, best_epochs = [], [], [], []
+        fit_seconds, epochs_run = [], []
+        cv_started = time.perf_counter()
         fold0_eval = None
         # Every fold's held-out scores, kept per chunk rather than collapsed
         # into a metric -- the only honest per-sample record this pipeline
@@ -150,6 +141,7 @@ def main():
             if fold == 0:
                 callbacks.append(EpochLogger())
 
+            fit_started = time.perf_counter()
             history = model.fit(
                 X_train,
                 y_train,
@@ -159,6 +151,8 @@ def main():
                 callbacks=callbacks,
                 verbose=2,
             )
+            fit_seconds.append(time.perf_counter() - fit_started)
+            epochs_run.append(len(history.epoch))
 
             # Keep the raw sigmoid, not just the thresholded label: how close
             # a chunk sat to the boundary is what the inspector filters on.
@@ -175,7 +169,11 @@ def main():
             # train_xgboost.py. Prefixing turned per-fold detail into 40
             # permanent columns of the cross-run comparison table.
             mlflow.log_metrics(
-                {f"byfold_{k}": v for k, v in {**fold_val, **fold_train}.items()},
+                {
+                    **{f"byfold_{k}": v for k, v in {**fold_val, **fold_train}.items()},
+                    "byfold_fit_seconds": fit_seconds[-1],
+                    "byfold_epochs": epochs_run[-1],
+                },
                 step=fold,
             )
             val_per_fold.append(fold_val)
@@ -204,6 +202,17 @@ def main():
         )
         mlflow.log_param(
             "realized_test_fraction", round(float(np.mean(test_fractions)), 4)
+        )
+
+        # Wall-clock cost of the CV block, the part of train_model a speed
+        # change (batch size, backend, parallel folds) is meant to move.
+        # seconds_per_epoch normalises away early stopping's varying length.
+        mlflow.log_metrics(
+            {
+                "cv_seconds": time.perf_counter() - cv_started,
+                "cv_epochs": float(sum(epochs_run)),
+                "seconds_per_epoch": sum(fit_seconds) / sum(epochs_run),
+            }
         )
 
         val_summary = aggregate_fold_metrics(val_per_fold)
@@ -265,6 +274,7 @@ def main():
         # No EarlyStopping: there is no validation split to monitor. The epoch
         # count comes from where the CV folds actually converged, which is the
         # only unbiased estimate available here.
+        fit_started = time.perf_counter()
         model.fit(
             X_full,
             y,
@@ -272,6 +282,7 @@ def main():
             batch_size=model_params["batch_size"],
             verbose=2,
         )
+        mlflow.log_metric("final_fit_seconds", time.perf_counter() - fit_started)
 
         y_full_pred = (model.predict(X_full, verbose=0)[:, 0] > 0.5).astype(int)
         # Named to keep it unmistakable that this is in-sample: it is a

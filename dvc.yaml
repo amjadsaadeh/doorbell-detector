@@ -142,6 +142,7 @@ stages:
     - data/data_quality/chunks_per_label.csv
     - src/train_model.py
     - src/train_cnn.py
+    - src/cnn_model.py
     - src/train_xgboost.py
     - src/tracking.py
     - src/dataset.py

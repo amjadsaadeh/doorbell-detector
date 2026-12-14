@@ -5,8 +5,8 @@ stages:
     deps:
     - path: data/labeled_data.csv
       hash: md5
-      md5: b9c0f93447b9d6d3412f6c66e7bd30a3
-      size: 46204
+      md5: 52e19db3491c975dad8bf060b79f1e98
+      size: 58393
     - path: src/convert_labeled_data.py
       hash: md5
       md5: aeeafc4a5b87a8795d129122f1742868
@@ -17,8 +17,8 @@ stages:
     outs:
     - path: data/annotation_per_row_data.csv
       hash: md5
-      md5: 5e72ff767f60bd2e77ec4e99f44bd27c
-      size: 35465
+      md5: a13728530363eb53b59ee2c0490d2600
+      size: 44689
   fetch_labeled_data:
     cmd: ./src/fetch_data.sh
     deps:
@@ -30,16 +30,16 @@ stages:
     outs:
     - path: data/labeled_data.csv
       hash: md5
-      md5: b9c0f93447b9d6d3412f6c66e7bd30a3
-      size: 46204
+      md5: 52e19db3491c975dad8bf060b79f1e98
+      size: 58393
   download_audio:
     cmd: python ./src/download_audio.py --target-dir data/audio --annotations-file
       data/annotation_per_row_data.csv
     deps:
     - path: data/annotation_per_row_data.csv
       hash: md5
-      md5: 5e72ff767f60bd2e77ec4e99f44bd27c
-      size: 35465
+      md5: a13728530363eb53b59ee2c0490d2600
+      size: 44689
     - path: src/download_audio.py
       hash: md5
       md5: 19d0a4e1b702e42aa14ead07e1167048
@@ -47,16 +47,16 @@ stages:
     outs:
     - path: data/audio
       hash: md5
-      md5: e6f2bd3226a6908ac2f1f045a8ca87b8.dir
-      size: 63315456
-      nfiles: 220
+      md5: 0af18144cc11eb676149a7f667e34d3d.dir
+      size: 77429612
+      nfiles: 269
   extract_data_quality:
     cmd: python ./src/extract_data_quality.py
     deps:
     - path: data/annotation_per_row_data.csv
       hash: md5
-      md5: 5e72ff767f60bd2e77ec4e99f44bd27c
-      size: 35465
+      md5: a13728530363eb53b59ee2c0490d2600
+      size: 44689
     - path: src/extract_data_quality.py
       hash: md5
       md5: 00b870221932606f650f99d03d300be0
@@ -64,11 +64,11 @@ stages:
     outs:
     - path: data/data_quality/sample_based_quality.json
       hash: md5
-      md5: b40795bc4844355afcc15135c9bcb82e
+      md5: 61b9b850450fbfaac39a0d42f30c9592
       size: 105
     - path: data/data_quality/samples_per_label.csv
       hash: md5
-      md5: 7e59e37bb901eadffd3108e94ea13214
+      md5: bb48dadfd4cb0ec6039edd65c962d736
       size: 76
   cut_in_chunks:
     cmd: python src/cut_in_chunks.py
@@ -111,18 +111,18 @@ stages:
     deps:
     - path: data/audio
       hash: md5
-      md5: e6f2bd3226a6908ac2f1f045a8ca87b8.dir
-      size: 63315456
-      nfiles: 220
+      md5: 0af18144cc11eb676149a7f667e34d3d.dir
+      size: 77429612
+      nfiles: 269
     - path: data/augmented_audio
       hash: md5
-      md5: dfc683427d9f8d77b2c5b6bf92043117.dir
-      size: 416029824
-      nfiles: 6496
+      md5: 84976ac041e14c36555f6a3765840609.dir
+      size: 529003440
+      nfiles: 8260
     - path: data/chunk_manifest.csv
       hash: md5
-      md5: 882f22ab1da93e9b42ab18f5c9da4d21
-      size: 2323376
+      md5: 65365af74fa7dff4d1dc2e1f34824b81
+      size: 2990362
     - path: data/noise/demand
       hash: md5
       md5: 1d9ac0c06a853fd4dc33d7c4493d3a50.dir
@@ -163,36 +163,36 @@ stages:
     outs:
     - path: ./data/features/logmel-40mel-320hop
       hash: md5
-      md5: 50e7dc51bc3c27549e40c2c0cae2dadf.dir
-      size: 192883918
-      nfiles: 8253
+      md5: d46a4c8d3deb3bfa76e44b2a8618c6d2.dir
+      size: 231040110
+      nfiles: 10212
   train_model:
     cmd: python src/train_model.py
     deps:
     - path: data/balanced_data.h5
       hash: md5
-      md5: 8a97eb8ba0236b8cbb16de710ec5089c
-      size: 225702144
+      md5: ec068ecbdcafde61f90484a32ef10fd9
+      size: 288646144
     - path: data/data_quality/chunk_balanced_quality.json
       hash: md5
-      md5: 0311bec4d136a4f7315d7ea0dea5b2b2
-      size: 108
+      md5: bc94265b844a0b1b0bfea545f8fcf69f
+      size: 109
     - path: data/data_quality/chunks_per_label.csv
       hash: md5
-      md5: b4d191bbfdfc86ad3fac657cd3b37d50
-      size: 80
+      md5: ccf42da977c27ab4ad4cddffdd6b768f
+      size: 81
     - path: data/data_quality/sample_based_quality.json
       hash: md5
-      md5: b40795bc4844355afcc15135c9bcb82e
+      md5: 61b9b850450fbfaac39a0d42f30c9592
       size: 105
     - path: data/data_quality/samples_per_label.csv
       hash: md5
-      md5: 7e59e37bb901eadffd3108e94ea13214
+      md5: bb48dadfd4cb0ec6039edd65c962d736
       size: 76
     - path: src/cnn_model.py
       hash: md5
-      md5: 0a9954ab2859271ec0a8005cf7e985e3
-      size: 1148
+      md5: 3ec268657be7900bb5a8fa75d117c7fb
+      size: 1378
     - path: src/dataset.py
       hash: md5
       md5: e871662e2c832be3138a06df5980f506
@@ -219,8 +219,8 @@ stages:
       size: 9474
     - path: src/train_cnn.py
       hash: md5
-      md5: 35723083bc85defd6605f235fe0a64fb
-      size: 12675
+      md5: 302eccebeef8d32ff5c2c2d41012101d
+      size: 18070
     - path: src/train_model.py
       hash: md5
       md5: 4c81a30b63785a12f35c0b7a118e82d4
@@ -253,26 +253,26 @@ stages:
     outs:
     - path: data/predictions
       hash: md5
-      md5: 71a16b202b55e6be3732977edc6725a4.dir
-      size: 3333252
+      md5: 160391327f125d43a0ceb138b7964917.dir
+      size: 4277934
       nfiles: 1
     - path: models/trained
       hash: md5
-      md5: 123fd628eca6db33497a10c00cb1553e.dir
-      size: 215506
+      md5: 082546d303cd4303fd250b81b6f8dd2d.dir
+      size: 215379
       nfiles: 3
   draw_data:
     cmd: python src/draw_data.py
     deps:
     - path: ./data/features/logmel-40mel-320hop
       hash: md5
-      md5: 50e7dc51bc3c27549e40c2c0cae2dadf.dir
-      size: 192883918
-      nfiles: 8253
+      md5: d46a4c8d3deb3bfa76e44b2a8618c6d2.dir
+      size: 231040110
+      nfiles: 10212
     - path: data/chunk_manifest.csv
       hash: md5
-      md5: 882f22ab1da93e9b42ab18f5c9da4d21
-      size: 2323376
+      md5: 65365af74fa7dff4d1dc2e1f34824b81
+      size: 2990362
     - path: src/dataset.py
       hash: md5
       md5: e871662e2c832be3138a06df5980f506
@@ -303,20 +303,20 @@ stages:
     outs:
     - path: data/balanced_data.h5
       hash: md5
-      md5: 8a97eb8ba0236b8cbb16de710ec5089c
-      size: 225702144
+      md5: ec068ecbdcafde61f90484a32ef10fd9
+      size: 288646144
   augmentation:
     cmd: python src/augment_data.py
     deps:
     - path: data/annotation_per_row_data.csv
       hash: md5
-      md5: 5e72ff767f60bd2e77ec4e99f44bd27c
-      size: 35465
+      md5: a13728530363eb53b59ee2c0490d2600
+      size: 44689
     - path: data/audio
       hash: md5
-      md5: e6f2bd3226a6908ac2f1f045a8ca87b8.dir
-      size: 63315456
-      nfiles: 220
+      md5: 0af18144cc11eb676149a7f667e34d3d.dir
+      size: 77429612
+      nfiles: 269
     - path: data/noise/demand
       hash: md5
       md5: 1d9ac0c06a853fd4dc33d7c4493d3a50.dir
@@ -352,17 +352,17 @@ stages:
     outs:
     - path: data/augmented_annotations.csv
       hash: md5
-      md5: 9975b30a3340d032dc1fad5c6665fcc5
-      size: 838839
+      md5: 056e01dd26e2ece8704e1ca27826b784
+      size: 1069064
     - path: data/augmented_audio
       hash: md5
-      md5: dfc683427d9f8d77b2c5b6bf92043117.dir
-      size: 416029824
-      nfiles: 6496
+      md5: 84976ac041e14c36555f6a3765840609.dir
+      size: 529003440
+      nfiles: 8260
     - path: data/lineage/augmentation_lineage.csv
       hash: md5
-      md5: a0bcbbb0ce0166c68ec73c7e7a94755a
-      size: 738559
+      md5: 3fdfd1e0e002bc203b7c9a0d15c5d737
+      size: 941533
   fetch_noise_demand:
     cmd: python src/fetch_noise_demand.py
     deps:
@@ -416,22 +416,22 @@ stages:
     deps:
     - path: data/annotation_per_row_data.csv
       hash: md5
-      md5: 5e72ff767f60bd2e77ec4e99f44bd27c
-      size: 35465
+      md5: a13728530363eb53b59ee2c0490d2600
+      size: 44689
     - path: data/audio
       hash: md5
-      md5: e6f2bd3226a6908ac2f1f045a8ca87b8.dir
-      size: 63315456
-      nfiles: 220
+      md5: 0af18144cc11eb676149a7f667e34d3d.dir
+      size: 77429612
+      nfiles: 269
     - path: data/augmented_annotations.csv
       hash: md5
-      md5: 9975b30a3340d032dc1fad5c6665fcc5
-      size: 838839
+      md5: 056e01dd26e2ece8704e1ca27826b784
+      size: 1069064
     - path: data/augmented_audio
       hash: md5
-      md5: dfc683427d9f8d77b2c5b6bf92043117.dir
-      size: 416029824
-      nfiles: 6496
+      md5: 84976ac041e14c36555f6a3765840609.dir
+      size: 529003440
+      nfiles: 8260
     - path: data/noise/demand
       hash: md5
       md5: 1d9ac0c06a853fd4dc33d7c4493d3a50.dir
@@ -470,16 +470,16 @@ stages:
     outs:
     - path: data/chunk_manifest.csv
       hash: md5
-      md5: 882f22ab1da93e9b42ab18f5c9da4d21
-      size: 2323376
+      md5: 65365af74fa7dff4d1dc2e1f34824b81
+      size: 2990362
     - path: data/data_quality/chunk_balanced_quality.json
       hash: md5
-      md5: 0311bec4d136a4f7315d7ea0dea5b2b2
-      size: 108
+      md5: bc94265b844a0b1b0bfea545f8fcf69f
+      size: 109
     - path: data/data_quality/chunks_per_label.csv
       hash: md5
-      md5: b4d191bbfdfc86ad3fac657cd3b37d50
-      size: 80
+      md5: ccf42da977c27ab4ad4cddffdd6b768f
+      size: 81
   export_model:
     cmd: python src/export_tflite.py
     deps:
@@ -539,16 +539,16 @@ stages:
     deps:
     - path: data/balanced_data.h5
       hash: md5
-      md5: 8a97eb8ba0236b8cbb16de710ec5089c
-      size: 225702144
+      md5: ec068ecbdcafde61f90484a32ef10fd9
+      size: 288646144
     - path: data/chunk_manifest.csv
       hash: md5
-      md5: 882f22ab1da93e9b42ab18f5c9da4d21
-      size: 2323376
+      md5: 65365af74fa7dff4d1dc2e1f34824b81
+      size: 2990362
     - path: models/trained
       hash: md5
-      md5: 123fd628eca6db33497a10c00cb1553e.dir
-      size: 215506
+      md5: 082546d303cd4303fd250b81b6f8dd2d.dir
+      size: 215379
       nfiles: 3
     - path: src/dataset.py
       hash: md5
@@ -568,8 +568,8 @@ stages:
       size: 4654
     - path: src/train_cnn.py
       hash: md5
-      md5: 35723083bc85defd6605f235fe0a64fb
-      size: 12675
+      md5: 302eccebeef8d32ff5c2c2d41012101d
+      size: 18070
     params:
       params.yaml:
         quantization.calibration_samples: 500
@@ -581,35 +581,35 @@ stages:
     outs:
     - path: data/calibration
       hash: md5
-      md5: f044e695715ba6843b8cc93248ba0307.dir
-      size: 6855877
+      md5: 141d8fe74ca9076192b9eb610f875c08.dir
+      size: 6857518
       nfiles: 2
     - path: models/export
       hash: md5
-      md5: 9b087afcdcde363c6097851d837a3064.dir
-      size: 197803
+      md5: dc240e7fba25a3e2aaeeb2a7edac0f31.dir
+      size: 197159
       nfiles: 3
   evaluate_quantized:
     cmd: python src/evaluate_quantized.py
     deps:
     - path: data/balanced_data.h5
       hash: md5
-      md5: 8a97eb8ba0236b8cbb16de710ec5089c
-      size: 225702144
+      md5: ec068ecbdcafde61f90484a32ef10fd9
+      size: 288646144
     - path: data/calibration
       hash: md5
-      md5: f044e695715ba6843b8cc93248ba0307.dir
-      size: 6855877
+      md5: 141d8fe74ca9076192b9eb610f875c08.dir
+      size: 6857518
       nfiles: 2
     - path: models/export
       hash: md5
-      md5: 9b087afcdcde363c6097851d837a3064.dir
-      size: 197803
+      md5: dc240e7fba25a3e2aaeeb2a7edac0f31.dir
+      size: 197159
       nfiles: 3
     - path: models/trained
       hash: md5
-      md5: 123fd628eca6db33497a10c00cb1553e.dir
-      size: 215506
+      md5: 082546d303cd4303fd250b81b6f8dd2d.dir
+      size: 215379
       nfiles: 3
     - path: src/dataset.py
       hash: md5
@@ -641,8 +641,8 @@ stages:
       size: 9474
     - path: src/train_cnn.py
       hash: md5
-      md5: 35723083bc85defd6605f235fe0a64fb
-      size: 12675
+      md5: 302eccebeef8d32ff5c2c2d41012101d
+      size: 18070
     - path: src/train_xgboost.py
       hash: md5
       md5: f25114b6c4e0bece4e72cb6ea8f56805
@@ -661,5 +661,5 @@ stages:
     outs:
     - path: models/quantized_metrics.json
       hash: md5
-      md5: 75fc556fab668b411b8cf631a7a02dd3
+      md5: c917ac9ff62ede765400cb976d1cf5ef
       size: 732

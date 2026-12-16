@@ -10,6 +10,7 @@
 
 #include "audio_capture.h"
 #include "config.h"
+#include "model_detector.h"
 #include "ota.h"
 #include "upload_scheduler.h"
 #include "wifi_manager.h"
@@ -27,6 +28,28 @@ struct Detection { time_t time; uint32_t millis; };
 QueueHandle_t g_detections = nullptr;
 std::string g_ota_topic;
 std::string g_status_topic;
+std::string g_detector_topic;
+const char *g_reported_state = nullptr; // null forces a report
+uint32_t g_last_report_ms = 0;
+
+void report_detector() {
+  // Snapshot before millis(), so the last inference is never in the future.
+  auto health = model_detector::health(false);
+  const char *state = doorbell::detector_state(health, millis());
+  if (g_reported_state && strcmp(state, g_reported_state) == 0 &&
+      millis() - g_last_report_ms < kDetectorReportIntervalMs) {
+    return;
+  }
+  health = model_detector::health(true);
+  const uint32_t now = millis();
+  char payload[320];
+  doorbell::format_detector_health(payload, sizeof(payload), FW_VERSION, health,
+                                   now);
+  if (g_client.publish(g_detector_topic.c_str(), payload, /*retained=*/true)) {
+    g_reported_state = doorbell::detector_state(health, now);
+    g_last_report_ms = now;
+  }
+}
 
 void on_message(char *topic, uint8_t *payload, unsigned int length) {
   if (g_ota_topic == topic) {
@@ -48,12 +71,13 @@ bool connect() {
   const char *client_id_suffix = DEVICE_ID;
   String client_id = String("esp32-sense-") + client_id_suffix;
 
-  bool ok;
-  if (strlen(MQTT_USERNAME) > 0) {
-    ok = g_client.connect(client_id.c_str(), MQTT_USERNAME, MQTT_PASSWORD);
-  } else {
-    ok = g_client.connect(client_id.c_str());
-  }
+  // The broker publishes the will when the board disappears, so the retained
+  // heartbeat can't keep claiming that a dead board is detecting.
+  const bool has_login = strlen(MQTT_USERNAME) > 0;
+  const bool ok = g_client.connect(
+      client_id.c_str(), has_login ? MQTT_USERNAME : nullptr,
+      has_login ? MQTT_PASSWORD : nullptr, g_detector_topic.c_str(),
+      /*willQos=*/0, /*willRetain=*/true, "fw=" FW_VERSION " state=offline");
 
   if (ok) {
     const bool subscribed = g_client.subscribe(MQTT_TRIGGER_TOPIC);
@@ -64,6 +88,7 @@ bool connect() {
                   g_ota_topic.c_str(), ota_subscribed ? "ok" : "FAILED",
                   kMqttUploadTopic, upload_subscribed ? "ok" : "FAILED");
     ota::on_mqtt_connected();
+    g_reported_state = nullptr;
   } else {
     Serial.printf("mqtt: connect failed, state %d\n", g_client.state());
   }
@@ -87,6 +112,8 @@ void begin() {
       std::string(kMqttDeviceTopicPrefix) + DEVICE_ID;
   g_ota_topic = device_prefix + "/ota";
   g_status_topic = device_prefix + "/status";
+  g_detector_topic = device_prefix + "/detector";
+  g_client.setBufferSize(512); // the heartbeat can outgrow the default 256
   g_client.setServer(MQTT_HOST, MQTT_PORT);
   g_client.setCallback(on_message);
 }
@@ -105,6 +132,7 @@ void loop_tick() {
   }
 
   g_client.loop();
+  report_detector();
   Detection event;
   if (g_detections && xQueuePeek(g_detections, &event, 0) == pdTRUE) {
     if (uint32_t(millis() - event.millis) > 30000) {

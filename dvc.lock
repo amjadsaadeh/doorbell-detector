@@ -121,8 +121,8 @@ stages:
       nfiles: 8512
     - path: data/chunk_manifest.csv
       hash: md5
-      md5: 9e4d759c14cc76df964e0e9e3e2178a7
-      size: 3280061
+      md5: a23e58cdc85dbabadba8851d666d8c0b
+      size: 3284071
     - path: data/noise/demand
       hash: md5
       md5: 1d9ac0c06a853fd4dc33d7c4493d3a50.dir
@@ -163,20 +163,20 @@ stages:
     outs:
     - path: ./data/features/logmel-40mel-320hop
       hash: md5
-      md5: e8eab06e151cb3e6a82607e60670ec60.dir
-      size: 218183886
-      nfiles: 9989
+      md5: c36c4e78e7af473fa1bc7911d52a5cfc.dir
+      size: 225435726
+      nfiles: 10169
   train_model:
     cmd: python src/train_model.py
     deps:
     - path: data/balanced_data.h5
       hash: md5
-      md5: 99e6f127cb33e5139ae4edb6a8dca9c8
+      md5: 9f43a59072f6cd5026c61f69d3df6ec8
       size: 298182144
     - path: data/data_quality/chunk_balanced_quality.json
       hash: md5
-      md5: b35fdd0ac71951a19331d307d36e249a
-      size: 108
+      md5: 946cb90a4c1f26ea4b4fa970dafcd697
+      size: 109
     - path: data/data_quality/chunks_per_label.csv
       hash: md5
       md5: 5a0c7d292163a962783f3130caa6401d
@@ -253,12 +253,12 @@ stages:
     outs:
     - path: data/predictions
       hash: md5
-      md5: 12264c84f00d9e59cdd74336e0174239.dir
-      size: 4534548
+      md5: 244fc8b847b5cb82240162e44f8ebca2.dir
+      size: 4573144
       nfiles: 1
     - path: models/trained
       hash: md5
-      md5: 11f31557dc446e00877923160c626471.dir
+      md5: 0a7264dcb799f3a9d3a39f6f7b438e47.dir
       size: 215379
       nfiles: 3
   draw_data:
@@ -266,13 +266,13 @@ stages:
     deps:
     - path: ./data/features/logmel-40mel-320hop
       hash: md5
-      md5: e8eab06e151cb3e6a82607e60670ec60.dir
-      size: 218183886
-      nfiles: 9989
+      md5: c36c4e78e7af473fa1bc7911d52a5cfc.dir
+      size: 225435726
+      nfiles: 10169
     - path: data/chunk_manifest.csv
       hash: md5
-      md5: 9e4d759c14cc76df964e0e9e3e2178a7
-      size: 3280061
+      md5: a23e58cdc85dbabadba8851d666d8c0b
+      size: 3284071
     - path: src/dataset.py
       hash: md5
       md5: e871662e2c832be3138a06df5980f506
@@ -303,7 +303,7 @@ stages:
     outs:
     - path: data/balanced_data.h5
       hash: md5
-      md5: 99e6f127cb33e5139ae4edb6a8dca9c8
+      md5: 9f43a59072f6cd5026c61f69d3df6ec8
       size: 298182144
   augmentation:
     cmd: python src/augment_data.py
@@ -470,18 +470,18 @@ stages:
         chunk_overlap: 250
         chunk_size: 2000
         hard_negatives:
-          share: 0.5
+          share: 0
           max_windows_per_file: 4
         inbalance_ratio: 1.0
     outs:
     - path: data/chunk_manifest.csv
       hash: md5
-      md5: 9e4d759c14cc76df964e0e9e3e2178a7
-      size: 3280061
+      md5: a23e58cdc85dbabadba8851d666d8c0b
+      size: 3284071
     - path: data/data_quality/chunk_balanced_quality.json
       hash: md5
-      md5: b35fdd0ac71951a19331d307d36e249a
-      size: 108
+      md5: 946cb90a4c1f26ea4b4fa970dafcd697
+      size: 109
     - path: data/data_quality/chunks_per_label.csv
       hash: md5
       md5: 5a0c7d292163a962783f3130caa6401d
@@ -545,15 +545,15 @@ stages:
     deps:
     - path: data/balanced_data.h5
       hash: md5
-      md5: 99e6f127cb33e5139ae4edb6a8dca9c8
+      md5: 9f43a59072f6cd5026c61f69d3df6ec8
       size: 298182144
     - path: data/chunk_manifest.csv
       hash: md5
-      md5: 9e4d759c14cc76df964e0e9e3e2178a7
-      size: 3280061
+      md5: a23e58cdc85dbabadba8851d666d8c0b
+      size: 3284071
     - path: models/trained
       hash: md5
-      md5: 11f31557dc446e00877923160c626471.dir
+      md5: 0a7264dcb799f3a9d3a39f6f7b438e47.dir
       size: 215379
       nfiles: 3
     - path: src/dataset.py
@@ -587,12 +587,12 @@ stages:
     outs:
     - path: data/calibration
       hash: md5
-      md5: 9a238f78a637c10cc257f41a33e01d1a.dir
-      size: 6995819
+      md5: 4b21a9647c3d12f7e5bbcb53f5824f6b.dir
+      size: 6968921
       nfiles: 2
     - path: models/export
       hash: md5
-      md5: 6d8e5a339fbd87b36823a60ff5d05334.dir
+      md5: a27c98123b2d530c85d1650919e87c30.dir
       size: 197159
       nfiles: 3
   evaluate_quantized:
@@ -600,21 +600,21 @@ stages:
     deps:
     - path: data/balanced_data.h5
       hash: md5
-      md5: 99e6f127cb33e5139ae4edb6a8dca9c8
+      md5: 9f43a59072f6cd5026c61f69d3df6ec8
       size: 298182144
     - path: data/calibration
       hash: md5
-      md5: 9a238f78a637c10cc257f41a33e01d1a.dir
-      size: 6995819
+      md5: 4b21a9647c3d12f7e5bbcb53f5824f6b.dir
+      size: 6968921
       nfiles: 2
     - path: models/export
       hash: md5
-      md5: 6d8e5a339fbd87b36823a60ff5d05334.dir
+      md5: a27c98123b2d530c85d1650919e87c30.dir
       size: 197159
       nfiles: 3
     - path: models/trained
       hash: md5
-      md5: 11f31557dc446e00877923160c626471.dir
+      md5: 0a7264dcb799f3a9d3a39f6f7b438e47.dir
       size: 215379
       nfiles: 3
     - path: src/dataset.py
@@ -667,5 +667,5 @@ stages:
     outs:
     - path: models/quantized_metrics.json
       hash: md5
-      md5: efe835caffd488c565ef4eb029a65848
-      size: 730
+      md5: 4cef607d0fc796225a32ef0770a86f9a
+      size: 729

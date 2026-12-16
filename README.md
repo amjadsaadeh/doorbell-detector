@@ -84,10 +84,10 @@ All of these live in `params.yaml`. The **Affects** column is the first stage th
 | `chunk_size` | `2000` | `augmentation`, `select_chunks` | Length of one training chunk in ms. Changing it changes the model's input width and invalidates the whole pipeline. |
 | `chunk_overlap` | `250` | `augmentation`, `select_chunks` | Sliding-window step in ms. Smaller = more, more-similar chunks. |
 | `inbalance_ratio` | `1.0` | `select_chunks` | Target number of background chunks per positive chunk. All background windows of your own recordings are always used, and the public noise corpora fill up to this target. |
-| `hard_negatives.share` | `0.5` | `select_chunks` | Share of that fill taken from the windows the last model found most doorbell-like (`mining/external_scores.csv`); the rest is random. `0` = all random. |
+| `hard_negatives.share` | `0` | `select_chunks` | Share of that fill taken from the windows the last model found most doorbell-like (`mining/external_scores.csv`); the rest is random. `0` = all random, which scored better than `0.5` (see CLAUDE.md). |
 | `hard_negatives.max_windows_per_file` | `4` | `select_chunks` | At most this many mined windows per noise file, so one clip can't dominate. |
 
-To refresh the mined scores after a retrain, run `src/mine_hard_negatives.py` (command in its docstring) and commit `mining/external_scores.csv`. It is not a pipeline stage, because it needs the trained model.
+The mined scores are only used when `hard_negatives.share` is above `0`. To refresh them after a retrain, run `src/mine_hard_negatives.py` (command in its docstring) and commit `mining/external_scores.csv`. It is not a pipeline stage, because it needs the trained model.
 
 ### Augmentation (synthetic positives)
 

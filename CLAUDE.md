@@ -49,7 +49,10 @@ full parameter reference and the per-stage command list.
   (max `max_windows_per_file` each), the rest is random. The table is written by
   `src/mine_hard_negatives.py` and **committed to git, deliberately not a DVC stage**:
   it needs `models/trained`, which is downstream of `select_chunks`, so it would be a
-  cycle. Re-mine by hand after a retrain. Harder negatives make the CV folds harder, so
+  cycle. Re-mine by hand after a retrain. **Off by default (`share: 0`)**: on 2026-12-16,
+  `0.5` vs `0` on otherwise identical data gave 20 vs 9 of 224 own background clips with
+  a false alarm and 5.1% vs 3.5% missed mixes (held out, one run each). Using all real
+  background is what helped. Harder negatives make the CV folds harder, so
   `val_f1_score` is not comparable across a re-mine or a `share` change; compare the OOF
   tables on the chunks both runs share.
 - **`feature_extraction.features_dir` must be distinct per geometry.**

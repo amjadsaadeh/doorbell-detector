@@ -22,6 +22,8 @@ here and only here.
 """
 
 import json
+from pathlib import Path
+
 import pandas as pd
 import yaml
 from pandarallel import pandarallel
@@ -32,26 +34,45 @@ from audio_sources import external_background_rows, resolve_audio_path
 from dataqualityutils import get_data_quality_metrics
 from paths import DATA_QUALITY_DIR, MANIFEST_PATH
 
+# Written by mine_hard_negatives.py and committed to git. Not in paths.py: that
+# module is a dependency of the training stages, so touching it retrains.
+EXTERNAL_SCORES = Path("./mining/external_scores.csv")
 
-def split_background_draw(
-    n_target: int, external_ratio: float, n_real_available: int, n_external_available: int
-) -> tuple[int, int]:
-    """How many background chunks to draw from real recordings vs the
-    external noise pools. external_ratio is the desired external share; if
-    one source can't fill its share (e.g. inbalance_ratio > 1 exhausts the
-    real background chunks), the other tops it up.
+
+def draw_external_background(
+    external: pd.DataFrame, n: int, params: dict, scores: pd.DataFrame | None
+) -> pd.DataFrame:
+    """n external noise-pool windows: the hardest ones first, the rest random.
+
+    `hard_negatives.share` of them are the windows the last model scored most
+    doorbell-like (mine_hard_negatives.py), at most `max_windows_per_file` per
+    file because neighbouring windows overlap by 88% and one nasty clip would
+    otherwise fill the quota. The random rest keeps easy noise represented.
+    share 0 is the purely random draw, and needs no scores.
     """
-    n_external = int(round(n_target * external_ratio))
-    n_real = n_target - n_external
+    n = min(n, len(external))
+    n_hard = round(n * params["hard_negatives"]["share"])
+    if n_hard == 0:
+        return external.sample(n=n, random_state=42)
 
-    if n_real > n_real_available:
-        n_real = n_real_available
-        n_external = min(n_target - n_real, n_external_available)
-    elif n_external > n_external_available:
-        n_external = n_external_available
-        n_real = min(n_target - n_external, n_real_available)
-
-    return n_real, n_external
+    key = ["audio_file_name", "chunk_start"]
+    scored = external.reset_index(names="row").merge(
+        scores[[*key, "score"]], on=key, how="left", validate="one_to_one"
+    )
+    if scored["score"].isna().any():
+        raise SystemExit(
+            f"{scored['score'].isna().sum()} external windows have no score in "
+            f"{EXTERNAL_SCORES}: the noise pools or the chunking changed since it was "
+            f"mined. Re-run src/mine_hard_negatives.py or set hard_negatives.share to 0."
+        )
+    hard = (
+        scored.sort_values(["score", *key], ascending=[False, True, True])
+        .groupby("audio_file_name", sort=False)
+        .head(params["hard_negatives"]["max_windows_per_file"])
+        .head(n_hard)["row"]
+    )
+    rest = external.drop(index=hard).sample(n=n - len(hard), random_state=42)
+    return pd.concat([external.loc[hard], rest])
 
 
 def build_annotations(params: dict) -> pd.DataFrame:
@@ -95,34 +116,35 @@ def cut_into_chunks(annotated_data: pd.DataFrame, chunk_size: int, chunk_overlap
     )
 
 
-def balance_chunks(chunks: pd.DataFrame, params: dict) -> pd.DataFrame:
+def balance_chunks(
+    chunks: pd.DataFrame, params: dict, scores: pd.DataFrame | None = None
+) -> pd.DataFrame:
     background_samples = chunks[chunks["label"] == "background"]
     # TODO try imputations
     non_background_samples = chunks[chunks["label"] != "background"]
 
-    # Randomly sample from background class relative to the minority class
-    # size (inbalance_ratio > 1 means more background than positives). Real
-    # and external background are drawn separately so the huge external
-    # pools can't crowd out the deployed-mic recordings.
+    # Every window of the labeled recordings is used: they come from
+    # the deployed setting (largely its own false triggers) and are scarce. The external pools only fill up to
+    # the target (inbalance_ratio > 1 means more background than positives), so
+    # once the real background alone exceeds it, none are drawn.
     n_background_target = int(len(non_background_samples) * params["inbalance_ratio"])
     real_background = background_samples[background_samples["noise_pool"].isna()]
     external_background = background_samples[background_samples["noise_pool"].notna()]
-    n_real, n_external = split_background_draw(
-        n_background_target,
-        params["external_background_ratio"],
-        len(real_background),
-        len(external_background),
-    )
-    if n_real + n_external < n_background_target:
-        print(
-            f"Warning: only {n_real + n_external} background chunks available, "
-            f"target was {n_background_target}"
-        )
     balanced_background = pd.concat(
         [
-            real_background.sample(n=n_real, random_state=42),
-            external_background.sample(n=n_external, random_state=42),
+            real_background,
+            draw_external_background(
+                external_background,
+                max(0, n_background_target - len(real_background)),
+                params,
+                scores,
+            ),
         ]
+    )
+    print(
+        f"background: {len(real_background)} real + "
+        f"{len(balanced_background) - len(real_background)} external, "
+        f"target {n_background_target}"
     )
 
     balanced_df = pd.concat([balanced_background, non_background_samples])
@@ -154,7 +176,10 @@ def main():
     chunks = cut_into_chunks(
         annotated_data, params["chunk_size"], params["chunk_overlap"]
     )
-    balanced_df = balance_chunks(chunks, params)
+    scores = None
+    if params["hard_negatives"]["share"] > 0:
+        scores = pd.read_csv(EXTERNAL_SCORES)
+    balanced_df = balance_chunks(chunks, params, scores)
 
     DATA_QUALITY_DIR.mkdir(parents=True, exist_ok=True)
     balanced_df.groupby("label").size().to_csv(DATA_QUALITY_DIR / "chunks_per_label.csv")

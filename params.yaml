@@ -6,12 +6,17 @@ exclude_audio_files: []
 
 chunk_size: 2000 # ms
 chunk_overlap: 250 #ms
-inbalance_ratio: 1.0 # How much more background samples should be drawn
-# Share of the drawn background chunks that comes from the external noise
-# pools instead of the labeled recordings. If one source can't fill its
-# share (e.g. inbalance_ratio > 1 exhausts the real background chunks),
-# the other tops it up.
-external_background_ratio: 0.5
+# Background chunks per positive chunk. All background windows of the labeled
+# recordings are always used; the external noise pools fill up to this target.
+inbalance_ratio: 1.0
+# How the external fill is picked. `share` of it are the windows the last model
+# found most doorbell-like (mining/external_scores.csv, written by
+# src/mine_hard_negatives.py), the rest is random. 0 = all random, the default:
+# mined noise made the model miss more noisy bells without fewer false alarms on
+# our own recordings (see CLAUDE.md).
+hard_negatives:
+  share: 0
+  max_windows_per_file: 4
 
 augmentation:
   # Target signal-to-noise ratios (dB) for synthetic front_doorbell samples,

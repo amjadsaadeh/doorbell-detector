@@ -44,6 +44,17 @@ full parameter reference and the per-stage command list.
   reuses this stage's cache. `extract_features` is downstream of it and touches only
   the files the manifest references (1205 of 2801, and the difference is ~500 MB on the
   STFT variant). Anything that changes *which* chunks exist belongs in this stage.
+- **All real background is used; external pools only fill up** to `inbalance_ratio`.
+  `hard_negatives.share` of the fill comes from the top of `mining/external_scores.csv`
+  (max `max_windows_per_file` each), the rest is random. The table is written by
+  `src/mine_hard_negatives.py` and **committed to git, deliberately not a DVC stage**:
+  it needs `models/trained`, which is downstream of `select_chunks`, so it would be a
+  cycle. Re-mine by hand after a retrain. **Off by default (`share: 0`)**: on 2026-12-16,
+  `0.5` vs `0` on otherwise identical data gave 20 vs 9 of 224 own background clips with
+  a false alarm and 5.1% vs 3.5% missed mixes (held out, one run each). Using all real
+  background is what helped. Harder negatives make the CV folds harder, so
+  `val_f1_score` is not comparable across a re-mine or a `share` change; compare the OOF
+  tables on the chunks both runs share.
 - **`feature_extraction.features_dir` must be distinct per geometry.**
   `extract_features.py` stamps a `feature_config.json` into the directory and
   `draw_data.py` refuses to slice arrays whose stamp disagrees with `params.yaml`. This
@@ -396,6 +407,7 @@ matching, GPIO button trigger, Prometheus metrics/health endpoint.
 | `src/download_audio.py` | Incremental S3 audio download (boto3) with pruning |
 | `src/augment_data.py` | SNR-mixed synthetic `front_doorbell` samples (signal+noise addition) |
 | `src/select_chunks.py` | Chunking + background balancing → `chunk_manifest.csv` (feature-independent) |
+| `src/mine_hard_negatives.py` | Scores external noise windows with the trained model → `mining/external_scores.csv` (git) |
 | `src/features.py` | Feature registry: transform + chunk slicer per `feature_extraction.type` |
 | `src/extract_features.py` | Driver: extracts the configured type for manifest-referenced files only |
 | `src/draw_data.py` | Slices features onto the manifest → `balanced_data.h5` |

@@ -12,30 +12,7 @@ import pandas as pd
 import soundfile as sf
 
 from src.audio_sources import external_background_rows
-from src.select_chunks import balance_chunks, cut_into_chunks, split_background_draw
-
-
-class TestSplitBackgroundDraw(unittest.TestCase):
-
-    def test_exact_split(self):
-        self.assertEqual(split_background_draw(100, 0.5, 1000, 1000), (50, 50))
-
-    def test_all_real(self):
-        self.assertEqual(split_background_draw(100, 0.0, 1000, 1000), (100, 0))
-
-    def test_all_external(self):
-        self.assertEqual(split_background_draw(100, 1.0, 1000, 1000), (0, 100))
-
-    def test_real_shortfall_topped_up_by_external(self):
-        # wants 80 real / 20 external, but only 30 real chunks exist
-        self.assertEqual(split_background_draw(100, 0.2, 30, 1000), (30, 70))
-
-    def test_external_shortfall_topped_up_by_real(self):
-        # wants 20 real / 80 external, but only 10 external chunks exist
-        self.assertEqual(split_background_draw(100, 0.8, 1000, 10), (90, 10))
-
-    def test_both_short_returns_what_exists(self):
-        self.assertEqual(split_background_draw(100, 0.5, 30, 40), (30, 40))
+from src.select_chunks import balance_chunks, cut_into_chunks
 
 
 class TestExternalBackgroundRows(unittest.TestCase):
@@ -100,47 +77,99 @@ class TestCutIntoChunks(unittest.TestCase):
 class TestBalanceChunks(unittest.TestCase):
 
     def setUp(self):
-        self.params = {"inbalance_ratio": 1.0, "external_background_ratio": 0.5}
+        self.params = {
+            "inbalance_ratio": 1.0,
+            "hard_negatives": {"share": 0.5, "max_windows_per_file": 4},
+        }
         annotations = pd.DataFrame(
             [
                 _annotation("bell", "front_doorbell", 0.0, 30.0),
-                _annotation("room", "background", 0.0, 60.0),
-                _annotation("esc", "background", 0.0, 60.0, noise_pool="esc50"),
+                _annotation("room", "background", 0.0, 15.0),
+                *[
+                    _annotation(f"esc{i}", "background", 0.0, 5.0, noise_pool="esc50")
+                    for i in range(20)
+                ],
             ]
         )
         self.chunks = cut_into_chunks(annotations, 2000, 250)
+        external = self.chunks[self.chunks["noise_pool"].notna()]
+        # esc0 is the hardest file, esc19 the easiest
+        self.scores = external[["audio_file_name", "chunk_start"]].assign(
+            score=[1 - int(f[3:-4]) / 20 for f in external["audio_file_name"]]
+        )
+
+    def balance(self, scores="default", **overrides):
+        scores = self.scores if isinstance(scores, str) else scores
+        return balance_chunks(self.chunks, {**self.params, **overrides}, scores)
+
+    def external(self, balanced):
+        return balanced[balanced["noise_pool"].notna()]
 
     def test_background_matches_positive_count(self):
-        balanced = balance_chunks(self.chunks, self.params)
-        counts = balanced.groupby("label").size()
+        counts = self.balance().groupby("label").size()
         self.assertEqual(counts["background"], counts["front_doorbell"])
 
-    def test_background_split_between_real_and_external(self):
-        balanced = balance_chunks(self.chunks, self.params)
+    def test_every_real_background_window_is_used(self):
+        real = lambda df: df[(df["label"] == "background") & df["noise_pool"].isna()]
+        self.assertEqual(len(real(self.balance())), len(real(self.chunks)))
+
+    def test_real_background_is_kept_even_above_the_target(self):
+        balanced = self.balance(inbalance_ratio=0.1)
         background = balanced[balanced["label"] == "background"]
-        n_external = background["noise_pool"].notna().sum()
-        n_real = background["noise_pool"].isna().sum()
-        self.assertEqual(n_real, n_external)
+        self.assertEqual(len(background), 52)
+        self.assertEqual(len(self.external(balanced)), 0)
+
+    def test_hardest_files_are_drawn_up_to_the_cap(self):
+        share_one = {"share": 1.0, "max_windows_per_file": 4}
+        external = self.external(self.balance(hard_negatives=share_one))
+        per_file = external["audio_file_name"].value_counts()
+        # 112 bells - 52 real = 60 external = the 15 hardest files x 4
+        self.assertEqual(set(per_file.index), {f"esc{i}.wav" for i in range(15)})
+        self.assertTrue((per_file == 4).all())
+
+    def test_no_window_is_drawn_twice(self):
+        external = self.external(self.balance())
+        self.assertFalse(external.duplicated(["audio_file_name", "chunk_start"]).any())
+
+    def test_share_zero_needs_no_scores(self):
+        random_only = {"share": 0, "max_windows_per_file": 4}
+        balanced = self.balance(scores=None, hard_negatives=random_only)
+        self.assertEqual(len(self.external(balanced)), 60)
+
+    def test_stale_scores_are_refused(self):
+        with self.assertRaises(SystemExit) as ctx:
+            self.balance(scores=self.scores.iloc[1:])
+        self.assertIn("mine_hard_negatives", str(ctx.exception))
 
     def test_selection_is_deterministic(self):
         """Feature variants re-run this stage independently; identical input
         must give an identical manifest or the comparison is meaningless."""
-        first = balance_chunks(self.chunks, self.params)
-        second = balance_chunks(self.chunks, self.params)
-        pd.testing.assert_frame_equal(first, second)
+        pd.testing.assert_frame_equal(self.balance(), self.balance())
 
     def test_rows_are_shuffled_not_grouped_by_label(self):
-        balanced = balance_chunks(self.chunks, self.params)
-        labels = list(balanced["label"])
+        labels = list(self.balance()["label"])
         transitions = sum(a != b for a, b in zip(labels, labels[1:]))
         self.assertGreater(transitions, len(labels) // 10)
 
-    def test_inbalance_ratio_scales_background(self):
-        balanced = balance_chunks(
-            self.chunks, {**self.params, "inbalance_ratio": 0.5}
+
+class TestHeldOutScores(unittest.TestCase):
+
+    def test_higher_of_shipped_and_held_out_score_wins(self):
+        from src.mine_hard_negatives import add_held_out_scores
+
+        windows = pd.DataFrame(
+            {
+                "audio_file_name": ["a.wav", "a.wav", "b.wav"],
+                "chunk_start": [0, 250, 0],
+                "score": [0.1, 0.6, 0.3],
+            }
         )
-        counts = balanced.groupby("label").size()
-        self.assertEqual(counts["background"], counts["front_doorbell"] // 2)
+        manifest = pd.DataFrame(
+            {"audio_file_name": ["a.wav", "bell.wav", "a.wav"], "chunk_start": [250, 0, 0]}
+        )
+        oof = pd.DataFrame({"row_index": [0, 1, 2], "y_score": [0.2, 0.9, 0.8]})
+        scored = add_held_out_scores(windows, manifest, oof)
+        self.assertEqual(list(scored["score"]), [0.8, 0.6, 0.3])
 
 
 class TestHeadCompatibility(unittest.TestCase):

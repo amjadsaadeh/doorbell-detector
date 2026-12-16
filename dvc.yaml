@@ -84,6 +84,8 @@ stages:
     - data/augmented_audio
     - data/noise/esc50
     - data/noise/demand
+    # Committed to git, not a stage output: see src/mine_hard_negatives.py
+    - mining/external_scores.csv
     - src/select_chunks.py
     - src/audio_sources.py
     - src/dataqualityutils.py
@@ -92,7 +94,7 @@ stages:
     - chunk_size
     - chunk_overlap
     - inbalance_ratio
-    - external_background_ratio
+    - hard_negatives
     - augmentation.external_noise_pools
     outs:
     - data/chunk_manifest.csv

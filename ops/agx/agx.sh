@@ -2,7 +2,8 @@
 # Run the training pipeline on the Jetson AGX Orin. Run this from your machine.
 #
 #   agx.sh deploy   push the current commit to the AGX, sync deps and .env
-#   agx.sh start    start pipeline.sh there, detached (survives disconnects)
+#   agx.sh start    start pipeline.sh there, detached (survives disconnects);
+#                   `start champion` retrains only the champion model
 #   agx.sh status   stages so far plus the last log lines
 #   agx.sh fetch    bring back the baseline commit, experiments and DVC data
 #
@@ -35,8 +36,10 @@ EOF
     ssh "$HOST" "chmod 600 $DIR/.env"
     ;;
   start)
+    MODE=${2:-full}
+    [[ $MODE == full || $MODE == champion ]] || { echo "unknown mode '$MODE' (full|champion)" >&2; exit 2; }
     # ';' not '&&': backgrounding a whole && list keeps ssh's stdout open
-    ssh "$HOST" "cd $DIR || exit 1; nohup setsid ops/agx/pipeline.sh > $LOG 2>&1 < /dev/null &"
+    ssh "$HOST" "cd $DIR || exit 1; nohup setsid ops/agx/pipeline.sh $MODE > $LOG 2>&1 < /dev/null &"
     sleep 3
     ssh "$HOST" "tail -n 3 $LOG"
     ;;

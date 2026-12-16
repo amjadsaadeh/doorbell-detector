@@ -2,9 +2,18 @@
 # Runs ON the AGX, started by agx.sh. Refetches the labels, runs the default
 # pipeline, then the other feature variants as dvc experiments.
 #
+# `pipeline.sh champion` retrains only the model behind the MLflow `champion`
+# alias: it aborts if params.yaml no longer describes it, and skips the variants.
+#
 # A failed variant does not stop the ones after it; a failed baseline does.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
+
+MODE=${1:-full}
+case $MODE in
+  full|champion) ;;
+  *) echo "unknown mode '$MODE' (full|champion)" >&2; exit 2 ;;
+esac
 
 exec 9>/tmp/doorbell-pipeline.lock
 flock -n 9 || { echo "a pipeline run is already in progress" >&2; exit 1; }
@@ -54,6 +63,10 @@ variant() {
   step "$name" dvc exp run --temp -n "$name" "$@"
 }
 
+if [[ $MODE == champion ]]; then
+  step champion-check python src/champion.py || { echo "=== ABORTED"; exit 1; }
+fi
+
 step refetch dvc repro -f fetch_labeled_data || { echo "=== ABORTED"; exit 1; }
 step baseline dvc repro || { echo "=== ABORTED"; exit 1; }
 
@@ -64,6 +77,12 @@ git diff --cached --quiet || step commit git commit -q -m "Refresh dataset and r
 
 step lineage python src/lineage.py report
 step label-issues python src/label_issues.py
+
+if [[ $MODE == champion ]]; then
+  step push dvc push
+  echo "=== ALL_DONE"
+  exit 0
+fi
 
 variant mfcc-cnn -S feature_extraction.type=mfcc \
   -S feature_extraction.features_dir=./data/features/mfcc-40c-320hop \

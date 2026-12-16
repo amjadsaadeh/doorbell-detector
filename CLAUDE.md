@@ -305,6 +305,7 @@ the dev machine: it has 8 GB and no GPU, and an STFT run took it down on 2026-11
 ```
 ops/agx/agx.sh deploy   # push HEAD to the AGX, sync deps and .env (commit first)
 ops/agx/agx.sh start    # refetch labels, log-mel baseline, then mfcc, stft, yamnet
+ops/agx/agx.sh start champion  # or: only the champion model, no variants (/agx-train champion)
 ops/agx/agx.sh status   # stages, fold scores, last log lines
 ops/agx/agx.sh fetch    # merge the AGX's dvc.lock commit, get experiments, dvc pull
 ```

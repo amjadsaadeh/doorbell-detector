@@ -1,6 +1,7 @@
 #include "model_detector.h"
 #include <Arduino.h>
 #include <esp_heap_caps.h>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <new>
@@ -24,6 +25,10 @@ constexpr size_t kQueueLength = 32;
 tflite::MicroInterpreter* interpreter = nullptr;
 doorbell::Frontend* frontend = nullptr;
 float* window = nullptr;
+// Written by the detector task, read by the network task on the other core.
+portMUX_TYPE health_mux = portMUX_INITIALIZER_UNLOCKED;
+doorbell::DetectorHealth shared_health;
+int sample_min = INT16_MAX, sample_max = INT16_MIN;
 
 void task(void*) {
   Packet packet;
@@ -32,7 +37,16 @@ void task(void*) {
   doorbell::DetectionGate gate(kDetectionThreshold, kDetectionCooldownMs);
   for (;;) {
     if (xQueueReceive(queue, &packet, portMAX_DELAY) != pdTRUE) continue;
-    if (packet.epoch != current_epoch) {
+    const auto range = std::minmax_element(packet.pcm, packet.pcm + packet.count);
+    const bool gap = packet.epoch != current_epoch;
+    portENTER_CRITICAL(&health_mux);
+    if (packet.count) {
+      sample_min = std::min<int>(sample_min, *range.first);
+      sample_max = std::max<int>(sample_max, *range.second);
+    }
+    if (gap) ++shared_health.gaps;
+    portEXIT_CRITICAL(&health_mux);
+    if (gap) {
       current_epoch = packet.epoch;
       frontend->reset();
       until_inference = doorbell::kFrames;
@@ -51,12 +65,23 @@ void task(void*) {
       }
       if (interpreter->Invoke() != kTfLiteOk) {
         Serial.println("model: Invoke failed");
+        portENTER_CRITICAL(&health_mux);
+        ++shared_health.errors;
+        portEXIT_CRITICAL(&health_mux);
         continue;
       }
       const TfLiteTensor* output = interpreter->output(0);
       const float score = (int(output->data.int8[0]) - output->params.zero_point) * output->params.scale;
+      const uint32_t elapsed_us = micros() - started;
+      const uint32_t finished_ms = millis();
+      portENTER_CRITICAL(&health_mux);
+      ++shared_health.inferences;
+      shared_health.last_inference_ms = finished_ms;
+      shared_health.inference_us = elapsed_us;
+      shared_health.max_score = std::max(shared_health.max_score, score);
+      portEXIT_CRITICAL(&health_mux);
       Serial.printf("model: score %.4f, inference %lu us\n", score,
-                    static_cast<unsigned long>(micros() - started));
+                    static_cast<unsigned long>(elapsed_us));
       if (gate.update(score, millis())) {
         mqtt_client::notify_detection();
         audio_capture::request_recording(true);
@@ -126,4 +151,16 @@ void feed(const uint8_t* pcm, size_t bytes) {
   if (xQueueSend(queue, &packet, 0) != pdTRUE) ++epoch;
 }
 void discontinuity() { ++epoch; }
+doorbell::DetectorHealth health(bool start_new_period) {
+  portENTER_CRITICAL(&health_mux);
+  doorbell::DetectorHealth snapshot = shared_health;
+  snapshot.audio_range = sample_max >= sample_min ? sample_max - sample_min : 0;
+  if (start_new_period) {
+    shared_health.max_score = 0;
+    sample_min = INT16_MAX;
+    sample_max = INT16_MIN;
+  }
+  portEXIT_CRITICAL(&health_mux);
+  return snapshot;
+}
 } // namespace model_detector

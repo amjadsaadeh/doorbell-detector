@@ -74,3 +74,6 @@ constexpr const char *kDefaultFirmwarePrefix = "doorbell-detector/firmware";
 constexpr float kDetectionThreshold = 0.5f;
 constexpr uint32_t kDetectionCooldownMs = 10000;
 constexpr const char* kMqttDetectionTopic = "doorbell/detected";
+// Retained detector heartbeat on "<prefix><DEVICE_ID>/detector"; a change of
+// state is published immediately.
+constexpr uint32_t kDetectorReportIntervalMs = 60 * 1000;

@@ -169,6 +169,30 @@ fw=<version> state=failed to=<new> reason=<why>
 fw=<version> state=rolled-back from=<new>
 ```
 
+**Is it detecting?** `doorbell/<ESP32_DEVICE_ID>/detector` (retained) answers
+that: a heartbeat every 60 s, and immediately when the state changes.
+
+```
+$ mosquitto_sub -h <broker> -v -t 'doorbell/<id>/detector'
+fw=<version> state=running uptime_s=3600 inferences=7150 age_ms=212 inference_us=<n> max_score=0.0312 audio_range=<n> gaps=2 errors=0
+```
+
+| `state` | Meaning |
+|---|---|
+| `starting` | booted, no score yet (the first needs 2 s of audio) |
+| `running` | the model produced a score within the last 10 s |
+| `stalled` | no score for more than 10 s |
+| `offline` | the broker lost the board (MQTT last will) |
+
+`inferences`, `gaps` (audio interruptions) and `errors` count from boot;
+`max_score` and `audio_range` (largest minus smallest sample) cover the time
+since the previous heartbeat. An `audio_range` near 0 means the model is scoring
+silence from a dead microphone, which `state` alone does not show. A long upload
+or OTA download blocks the MQTT connection and can briefly read `offline`.
+
+A failed boot self-test stops the board before networking starts, so it also
+shows as `offline`, never as `running`.
+
 **Rollback.** A new image boots unconfirmed and is only marked valid once it
 reaches the MQTT broker — proof it can receive the next update. If it doesn't
 within 5 minutes (`kOtaConfirmTimeoutMs`), crashes, or hits a fatal init error

@@ -10,5 +10,8 @@ data/downloads/
 # local credentials (Label Studio + S3), never committed
 .env.local
 
+# per-run step durations cached by ops/agx/progress.py for ETA estimates
+.agx-progress-cache.json
+
 # Raw deep-research notes; the synthesized reports live in docs/research/
 research_notes/

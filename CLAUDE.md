@@ -318,6 +318,7 @@ ops/agx/agx.sh deploy   # push HEAD to the AGX, sync deps and .env (commit first
 ops/agx/agx.sh start    # refetch labels, log-mel baseline, then mfcc, stft, yamnet
 ops/agx/agx.sh start champion  # or: only the champion model, no variants (/agx-train champion)
 ops/agx/agx.sh status   # stages, fold scores, last log lines
+ops/agx/agx.sh progress # computed summary: step/stage, fold/epoch, gate scoreboard, ETA
 ops/agx/agx.sh fetch    # merge the AGX's dvc.lock commit, get experiments, dvc pull
 ```
 

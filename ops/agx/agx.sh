@@ -5,6 +5,8 @@
 #   agx.sh start    start pipeline.sh there, detached (survives disconnects);
 #                   `start champion` retrains only the champion model
 #   agx.sh status   stages so far plus the last log lines
+#   agx.sh progress  computed summary: step, stage, fold/epoch, scoreboard, ETA
+#   agx.sh watch N   repeat progress every N seconds (default 30)
 #   agx.sh fetch    bring back the baseline commit, experiments and DVC data
 #
 # One-time on the AGX: sudo apt install ffmpeg portaudio19-dev
@@ -45,6 +47,22 @@ EOF
     ;;
   status)
     ssh "$HOST" "grep -aE '^===|^fold |^val_f1|Traceback' $LOG | tail -n 30; echo ---; tail -c 600 $LOG | tr '\\r' '\\n' | tail -n 3; echo ---; tail -n 1 $DIR/../doorbell-tegrastats.log 2>/dev/null | grep -oE 'RAM [^ ]+|CPU \\[[^]]*\\]|GR3D_FREQ [^ ]+'"
+    ;;
+  progress)
+    # The parser runs here, not on the AGX: always the local script version,
+    # no deploy needed. Read-only against the run. --no-sync: the helper is
+    # stdlib-only and a sync can fail on hosts without a C compiler (pyaudio).
+    ssh "$HOST" "cat $LOG 2>/dev/null || true" \
+      | uv run --no-sync ops/agx/progress.py --params params.yaml "${@:2}"
+    ;;
+  watch)
+    INTERVAL=${2:-30}
+    while true; do
+      printf '\n--- %s ---\n' "$(date -Is)"
+      ssh "$HOST" "cat $LOG 2>/dev/null || true" \
+        | uv run --no-sync ops/agx/progress.py --params params.yaml || true
+      sleep "$INTERVAL"
+    done
     ;;
   fetch)
     git fetch "$HOST:$DIR" "$BRANCH"
